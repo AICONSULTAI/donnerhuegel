@@ -5,11 +5,12 @@
 const G = 430, VMAX = 1010, TICK = 1 / 60;
 const BODY_W = 30, BODY_H = 92, PIVOT = 62, BARREL = 50, LEGLIFT = 36;
 const SHIELD_R = 80;
+const HOCH = 235, GEIST_V = 270;   // so hoch und so schnell schweben Geister
 const HART = 0.6;   // wie stark der tiefe Boden mit dem Leben mithält
 const rad = d => (d * Math.PI) / 180;
 
 class Sim {
-  /* bank: { take(pid,id):bool, damage(src,dst,n), kill(src,dst,cause), loot(pid) } */
+  /* bank: { take(pid,id):bool, damage(src,dst,n,cause), kill(src,dst,cause), loot(pid), geist(pid):bool } */
   constructor({ seed, W, style, players, bank, floodAt = 85, hp = LEBEN0, crates = true, wind0 = 0 }) {
     this.W = W; this.bank = bank; this.out = [];
     this.terrain = Terrain.generate(seed, W, players.length, style);
@@ -20,6 +21,7 @@ class Sim {
     this.shots = []; this.holes = []; this.quakes = []; this.planes = []; this.crates = [];
     this.crateT = crates ? 11 : Infinity;
     this.nid = 1; this.hp = hp;
+    this.salven = []; this.nr = 0;   // jeder Schuss bekommt eine Nummer; was gerade passiert, zählt für die Nummer in nr
     const order = this._shuffle([...players.keys()]);
     this.towers = players.map((p, i) => {
       const x = this.terrain.spawns[order[i]], e = p.equip || {};
@@ -29,7 +31,7 @@ class Sim {
         ang: x < W / 2 ? 55 : 125, pow: 55, move: 0, hp, maxHp: hp, acc: 0, accSrc: -1, accT: 0,
         shield: 0, shieldT: 0, cool: 0, coolMax: 1, frozen: 0, weapon: 'kugel',
         legs: !!e.beine, scope: !!e.rohr, chute: !!e.schirm, fast: !!e.lader,
-        steam: 100, walking: false, alive: true, lastHit: -1, lastHitT: -99,
+        steam: 100, walking: false, alive: true, geist: false, rx: 0, lastHit: -1, lastHitT: -99, lastNr: 0,
       };
     });
   }
@@ -58,23 +60,64 @@ class Sim {
     if (!this.bank.take(t.id, id)) return false;
     t.cool = t.coolMax = it.reload * (t.fast ? 0.66 : 1);
     const a = rad(t.ang), cx = Math.cos(a), cy = -Math.sin(a), v = (VMAX * Math.max(8, t.pow)) / 100;
-    const [mx, my] = this.muzzle(t);
-    this.emit('fire', t.id, id, Math.round(mx), Math.round(my), Math.round(t.ang * 10) / 10, Math.round(t.pow));
-    if (id === 'lanze') { this._beam(t, mx, my, cx, cy); return true; }
+    const [mx, my] = this.muzzle(t); this._salve(t, id);
+    this.emit('fire', t.id, id, Math.round(mx), Math.round(my), Math.round(t.ang * 10) / 10, Math.round(t.pow), this.nr);
+    this._abschuss(t, id, mx, my, cx, cy, v); this.nr = 0;
+    return true;
+  }
+  _abschuss(t, id, mx, my, cx, cy, v) {
+    if (id === 'lanze') { this._beam(t, mx, my, cx, cy); return; }
     if (id === 'feder') {
-      t.air = true; t.jump = true; t.fallFrom = t.y; t.y -= 3;
+      t.air = true; t.sprungNr = this.nr; t.jump = true; t.fallFrom = t.y; t.y -= 3;
       t.vx = cx * v * 0.72; t.vy = cy * v * 0.72;
-      return true;
+      return;
     }
     if (id === 'drilling') {
       for (const off of [-3.2, 0, 3.2]) {
         const b = rad(t.ang + off);
         this._shot('drilling', t.id, mx, my, Math.cos(b) * v, -Math.sin(b) * v);
       }
-      return true;
+      return;
     }
     this._shot(id, t.id, mx, my, cx * v, cy * v);
-    return true;
+  }
+  /* Buch führen: was aus einem Schuss wird, entscheidet über den Schuss der Runde und die Spaßpreise */
+  _salve(t, id) {
+    this.nr = this.salven.length + 1;
+    this.salven.push({ nr: this.nr, o: t.id, id, t0: this.t, x0: t.x, dmg: 0, selbst: 0, opfer: [], tot: 0, hin: false, weit: 0, top: 0, th: 0, x: 0, y: 0 });
+  }
+  _buche(t, amt) {
+    const s = this.salven[this.nr - 1]; if (!s) return; const hin = t.hp <= 0;
+    if (t.id === s.o) { s.selbst += amt; if (hin) s.hin = true; }
+    else { s.dmg += amt; if (!s.opfer.includes(t.id)) s.opfer.push(t.id); if (hin) s.tot++; s.weit = Math.max(s.weit, Math.abs(t.x - s.x0)); }
+    const k = amt + (hin ? 200 : 0); if (k > s.top) { s.top = k; s.th = this.t - s.t0; s.x = Math.round(t.x); s.y = Math.round(t.y - 46); }
+  }
+
+  /* --- Geister ------------------------------------------------------ */
+  /* Ein ausgeschiedener Mitspieler schwebt über dem Hügel. Gewinnen kann er nicht mehr, ärgern schon. */
+  erwecke(t) {
+    if (t.alive || t.geist) return;
+    Object.assign(t, { geist: true, vx: 0, move: 0, cool: 1.6, coolMax: 1.6, steam: 100 * (1 - SPUK.start / SPUK.wind) });
+  }
+  _stepGeist(t, dt) {
+    if (this.live) { t.cool = Math.max(0, t.cool - dt); t.steam = Math.min(100, t.steam + (100 * dt) / SPUK.wind); }
+    t.vx += (t.move * GEIST_V - t.vx) * Math.min(1, dt * 7); t.x += t.vx * dt;
+    if (t.x < 30 || t.x > this.W - 30) { t.x = clamp(t.x, 30, this.W - 30); t.vx = 0; }
+    let g = this.water; for (let d = -80; d <= 80; d += 40) g = Math.min(g, this.terrain.at(clamp(t.x + d, 0, this.W)));
+    t.y += (Math.max(290, g - HOCH) - t.y) * Math.min(1, dt * 2.4);
+  }
+  spuk(t) {
+    if (!t.geist || !this.live || this.over || t.cool > 0) return false;
+    t.cool = t.coolMax = SPUK.reload; this._salve(t, 'spuk');
+    this.emit('spuk', t.id, Math.round(t.x), Math.round(t.y), this.nr);
+    this._shot('spuk', t.id, t.x, t.y + 14, t.vx * 0.8, 50); this.nr = 0; return true;
+  }
+  /* dreht den Wind; danach müssen auch die anderen Geister wieder Luft holen */
+  drehe(t) {
+    if (!t.geist || !this.live || this.over || t.steam < 100) return false;
+    this.windGoal = -(Math.sign(this.windGoal) || 1) * (34 + ((this.rng() * 13) | 0)); this.windT = 15;
+    for (const o of this.towers) if (o.geist) o.steam = Math.min(o.steam, 60); t.steam = 0;
+    this.emit('wind', this.windGoal, t.id); return true;
   }
   use(t, id) {
     if (!t.alive || !this.live) return false;
@@ -90,7 +133,7 @@ class Sim {
   }
   _shot(k, o, x, y, vx, vy, extra) {
     if (this.shots.length > 60) return null;
-    const s = { id: this.nid++, k, o, x, y, vx, vy, age: 0, n: 0, mode: 0, ...extra };
+    const s = { id: this.nid++, k, o, x, y, vx, vy, age: 0, n: 0, mode: 0, nr: this.nr, ...extra };
     this.shots.push(s); return s;
   }
 
@@ -102,29 +145,30 @@ class Sim {
       this.emit('shield', t.id, t.shield > 0 ? 2 : 0);
       if (amt <= 0) return;
     }
-    if (src >= 0 && src !== t.id) { t.lastHit = src; t.lastHitT = this.t; }
+    if (src >= 0 && src !== t.id && cause !== 'spuk') { t.lastHit = src; t.lastHitT = this.t; }
+    if (this.nr) t.lastNr = this.nr;
     amt = Math.min(Math.round(amt), Math.ceil(t.hp));
     if (amt <= 0) return;
-    t.hp -= amt;
-    if (src >= 0 && src !== t.id) this.bank.damage(src, t.id, amt);
+    t.hp -= amt; this._buche(t, amt);
+    if (src >= 0 && src !== t.id) this.bank.damage(src, t.id, amt, cause);
     this.emit('dmg', t.id, amt, src);
     if (t.hp <= 0) this._die(t, src, cause);
   }
   /* Dauerschaden sammeln, damit nicht jeder Tick eine Zahl wirft */
   drip(t, dps, dt, src, cause) {
-    t.acc += dps * dt; t.accSrc = src; t.accCause = cause;
+    t.acc += dps * dt; t.accSrc = src; t.accCause = cause; t.accNr = this.nr;
   }
   _die(t, src, cause) {
-    t.alive = false; t.hp = 0; t.shield = 0;
-    // wer jemanden ins Wasser schubst, bekommt den Abschuss
-    if ((src < 0 || src === t.id) && t.lastHit >= 0 && this.t - t.lastHitT < 9) src = t.lastHit;
+    Object.assign(t, { alive: false, hp: 0, shield: 0, shieldT: 0, frozen: 0, acc: 0, air: false, jump: false, legs: false, walking: false, rx: Math.round(t.x) });
+    // wer jemanden ins Wasser schubst, bekommt den Abschuss; Geister geben ihren an den letzten lebenden Schützen ab
+    if ((src < 0 || src === t.id || cause === 'spuk') && t.lastHit >= 0 && this.t - t.lastHitT < 9) src = t.lastHit;
     this.bank.kill(src, t.id, cause);
-    this.emit('die', t.id, src, cause);
+    this.emit('die', t.id, src, cause); if (this.bank.geist?.(t.id)) this.erwecke(t);
     const x = Math.round(t.x), y = Math.round(t.y - 26);
     this.emit('boom', x, y, 70, 'turm', -1);
     this.crater(x, y + 22, 52);
     for (const o of this.towers) if (o !== t && o.alive) {
-      const d = this._dist(o, x, y); if (d < 90) this.hurt(o, 20 * (1 - d / 90), src, 'turm');
+      const d = this._dist(o, x, y); if (d < 90) this.hurt(o, 20 * (1 - d / 90), cause === 'spuk' && this.tower(src)?.geist ? -1 : src, 'turm');
     }
   }
   _dist(t, x, y) {
@@ -189,17 +233,17 @@ class Sim {
       case 'beben': {
         this.explode(x, y, it.r, 16, 'beben', s.o);
         this.emit('quake', Math.round(x), Math.round(y));
-        this.quakes.push({ x, o: s.o, r: 0, hit: new Set() });
+        this.quakes.push({ x, o: s.o, r: 0, hit: new Set(), nr: s.nr });
         break;
       }
       case 'luftpost': {
         const dir = this.rng() < 0.5 ? 1 : -1;
         this.emit('plane', Math.round(x), dir, Math.round(Math.min(...this.alive().map(t => t.y), y) - 330));
-        this.planes.push({ x, dir, t: 0, n: 0, o: s.o, y: Math.min(...this.alive().map(t => t.y), y) - 330 });
+        this.planes.push({ x, dir, t: 0, n: 0, o: s.o, nr: s.nr, y: Math.min(...this.alive().map(t => t.y), y) - 330 });
         break;
       }
       case 'strudel':
-        this.holes.push({ id: this.nid++, x, y: y - 40, t: 0, o: s.o, bite: 0 });
+        this.holes.push({ id: this.nid++, x, y: y - 40, t: 0, o: s.o, bite: 0, nr: s.nr });
         this.emit('hole', this.nid - 1, Math.round(x), Math.round(y - 40));
         break;
       case 'portal': {
@@ -213,6 +257,7 @@ class Sim {
         break;
       }
       case 'sonne': this.explode(x, y, it.r, it.d, 'sonne', s.o); break;
+      case 'spuk': this.explode(x, y, SPUK.r, SPUK.d, 'spuk', s.o); break;
       case 'tropfen': this.explode(x, y, ITEMS.regen.r, ITEMS.regen.d, 'kugel', s.o); break;
       case 'paket': this.explode(x, y, ITEMS.luftpost.r, ITEMS.luftpost.d, 'kugel', s.o); break;
       default: this.explode(x, y, it.r, it.d, s.k, s.o);
@@ -240,10 +285,11 @@ class Sim {
     }
     for (const t of this.towers) this._stepTower(t, dt);
     const n = this.shots.length;
-    for (let i = 0; i < n; i++) this._stepShot(this.shots[i], dt);
-    for (const h of this.holes) this._stepHole(h, dt);
-    for (const q of this.quakes) this._stepQuake(q, dt);
-    for (const p of this.planes) this._stepPlane(p, dt);
+    for (let i = 0; i < n; i++) { this.nr = this.shots[i].nr; this._stepShot(this.shots[i], dt); }
+    for (const h of this.holes) { this.nr = h.nr; this._stepHole(h, dt); }
+    for (const q of this.quakes) { this.nr = q.nr; this._stepQuake(q, dt); }
+    for (const p of this.planes) { this.nr = p.nr; this._stepPlane(p, dt); }
+    this.nr = 0;
     this._stepCrates(dt);
     if (this.shots.some(s => s.dead)) this.shots = this.shots.filter(s => !s.dead);
     if (this.holes.some(s => s.dead)) this.holes = this.holes.filter(s => !s.dead);
@@ -256,13 +302,13 @@ class Sim {
   }
 
   _stepTower(t, dt) {
-    if (!t.alive) return;
+    if (!t.alive) { if (t.geist) this._stepGeist(t, dt); return; }
     const T = this.terrain;
     if (this.live) t.cool = Math.max(0, t.cool - (t.frozen > 0 ? 0 : dt));
     t.frozen = Math.max(0, t.frozen - dt);
     if (t.shieldT > 0 && (t.shieldT -= dt) <= 0) { t.shield = 0; this.emit('shield', t.id, 0); }
     t.accT += dt;
-    if (t.accT > 0.35) { t.accT = 0; if (t.acc >= 1) { const n = Math.floor(t.acc); t.acc -= n; this.hurt(t, n, t.accSrc, t.accCause); if (!t.alive) return; } }
+    if (t.accT > 0.35) { t.accT = 0; if (t.acc >= 1) { const n = Math.floor(t.acc); t.acc -= n; this.nr = t.accNr || 0; this.hurt(t, n, t.accSrc, t.accCause); this.nr = 0; if (!t.alive) return; } }
     t.walking = false;
     if (t.air) {
       t.vy += G * dt;
@@ -277,15 +323,15 @@ class Sim {
       if (t.vy > 0 && t.y >= g) {
         t.y = g; t.air = false; const drop = g - t.fallFrom, v = t.vy; t.vx = t.vy = 0;
         if (t.jump) {
-          t.jump = false; this.emit('stomp', t.id, Math.round(t.x), Math.round(t.y));
+          t.jump = false; this.nr = t.sprungNr || 0; this.emit('stomp', t.id, Math.round(t.x), Math.round(t.y));
           this.crater(Math.round(t.x), Math.round(t.y - 6), 26);
           for (const o of this.towers) if (o !== t && o.alive && Math.abs(o.x - t.x) < 120 && Math.abs(o.y - t.y) < 110) {
             this.hurt(o, ITEMS.feder.d * (Math.abs(o.x - t.x) < 66 ? 1.4 : 0.7), t.id, 'feder');
           }
-          this._separate(t);
+          this._separate(t); this.nr = 0;
         } else if (drop > 16) {
           this.emit('land', t.id, Math.round(drop));
-          if (drop > 62 && !t.chute) this.hurt(t, Math.min(42, (drop - 62) * 0.24), t.lastHit >= 0 && this.t - t.lastHitT < 6 ? t.lastHit : -1, 'sturz');
+          if (drop > 62 && !t.chute) { const k = t.lastHit >= 0 && this.t - t.lastHitT < 6; this.nr = k ? t.lastNr : 0; this.hurt(t, Math.min(42, (drop - 62) * 0.24), k ? t.lastHit : -1, 'sturz'); this.nr = 0; }
         }
         if (v < 0) return;
       }

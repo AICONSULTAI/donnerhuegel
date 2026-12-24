@@ -15,6 +15,8 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 const taler = n => n.toLocaleString('de-DE');
+const meter = u => Math.round(u / 4);   // ein Turm ist gut 20 Meter hoch
+const mal = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -35,7 +37,7 @@ class UI {
     on('#btnSolo', () => app.startSolo()); on('#btnDuo', () => app.startDuo()); on('#btnRaum', () => app.openRoom()); on('#btnWeiter', () => app.resume());
     on('#btnOptionen', () => this.options()); on('#btnHilfe', () => this.help()); on('#btnProfil', () => this.profile());
     on('#lobbyZu', () => app.home()); on('#lobbyStart', () => app.startRoom()); on('#btnNochmal', () => app.again()); on('#btnEnde', () => app.home()); on('#btnMenu', () => this.menu());
-    on('#ladenFertig', () => this.shopDone()); on('#btnTeilen', () => app.share()); on('#btnWahl', () => this.settings()); $('#hud').classList.toggle('tasten', !TOUCH); Keys.onChange = () => this.caps(); this.caps(); this._wheelBar();
+    on('#ladenFertig', () => this.shopDone()); on('#spulen', () => app.skip()); on('#schussWeiter', () => this.schussDone()); on('#btnTeilen', () => app.share()); on('#btnWahl', () => this.settings()); $('#hud').classList.toggle('tasten', !TOUCH); Keys.onChange = () => this.caps(); this.caps(); this._wheelBar();
     for (const b of [$('#regal'), $('#ladenInhalt')]) b.addEventListener('scroll', () => this.shopTab(), { passive: true });
     $('#beitreten').addEventListener('submit', e => { e.preventDefault(); $('#code').blur(); app.join($('#code').value); });
     $('#code').addEventListener('input', e => { const c = cleanCode(e.target.value); if (c !== e.target.value) e.target.value = c; });
@@ -64,7 +66,7 @@ class UI {
   tonLabels() { const a = this.app.audio; for (const b of document.querySelectorAll('.tonBtn')) { const k = b.dataset.ton, on = !!(k === 'sfx' ? a.sfx : a.music); b.setAttribute('aria-label', k === 'sfx' ? 'Geräusche' : 'Musik'); b.title = `${k === 'sfx' ? 'Geräusche' : 'Musik'} ${on ? 'an' : 'aus'}`; b.setAttribute('aria-pressed', on); } }
 
   show(name) {
-    this.screen = name; for (const s of ['titel', 'lobby', 'laden', 'finale']) $('#' + s).hidden = s !== name; $('#hud').hidden = name !== 'hud';
+    this.screen = name; for (const s of ['titel', 'lobby', 'laden', 'finale', 'schuss']) $('#' + s).hidden = s !== name; $('#hud').hidden = name !== 'hud';
     if (name !== 'hud') { this.say(''); $('#rufe').hidden = true; }
     if (name === 'titel') this.title(); this.resize();
   }
@@ -146,6 +148,7 @@ class UI {
       li('feder', 'Sprungfeder und Portalkugel sind Geschosse, die dich selbst versetzen. Wer auf jemandem landet, plättet ihn.'),
       li('kuppel', 'Schutzkuppel und Flickzeug wirken sofort, wenn du sie antippst.'),
       li('maulwurf', 'Wo gegraben wird, rutscht der Hügel nach. Wer ins Wasser fällt, ist raus. Dauert es zu lange, steigt die Flut.'),
+      li('spuk', 'Wer raus ist, spukt weiter: Als Geist wirfst du kleine Bomben und drehst den Wind. Das bringt Taler, aber keine Sterne.'),
       li('brummer', 'Treffer bringen Taler. Zwischen den Runden rüstest du im Zeughaus auf. Abschuss: 1 Stern, Rundensieg: 3 Sterne.')),
     TOUCH ? null : el('div', { class: 'tastenliste' }, key('Zielen', 'Maus', K('left'), K('right')), key('Feuer', 'Maustaste', K('fire')), key('Waffe', 'Mausrad', K('prev'), K('next')), key('Laufen', K('walkL'), K('walkR')), key('Fein zielen und laden', K('fine')), key('Schutzkuppel', K('kuppel')), key('Flickzeug', K('flicken'))),
     IOS && !inArtifact() && !navigator.standalone ? el('p', { class: 'merk' }, 'Auf dem iPhone läuft das Spiel im Vollbild, wenn du es über „Teilen“ zum Home-Bildschirm hinzufügst.') : null,
@@ -196,6 +199,9 @@ class UI {
   arms() {
     const app = this.app, s = app.seats[0], inv = s && this.model.invs[s.pid]; $('#lade').hidden = $('#sofort').hidden = !s || this.duo; if (!s || !inv) return;
     if (this.duo) { this.duoBoard(); return; }
+    if (this.spukt) {   // als Geist bleibt nur der Wind
+      $('#sofort').replaceChildren(el('button', { class: 'jetzt wind', 'data-taste': Keys.of('solo', 'kuppel'), title: 'Wind drehen', 'aria-label': 'Wind drehen', onclick: () => app.drehWind(s) }, Art.icon('boe', 40))); $('#hud').style.setProperty('--n', 1); this.puste = -1; return;
+    }
     if (!app.arms(s).includes(s.weapon)) s.weapon = 'kugel';   // letzte verschossen
     $('#sofort').replaceChildren(...['kuppel', 'flicken'].filter(id => inv.inv[id] > 0).map(id => el('button', { class: 'jetzt', 'data-id': id, 'data-taste': Keys.of('solo', id), title: `${ITEMS[id].n}: ${ITEMS[id].txt}`, 'aria-label': `${ITEMS[id].n} einsetzen, ${inv.inv[id]} übrig`, onclick: () => app.use(s, id) }, Art.icon(id, 38), el('b', {}, String(inv.inv[id])))));
     $('#hud').style.setProperty('--n', $('#sofort').children.length);
@@ -218,7 +224,7 @@ class UI {
   _mid(b) { const box = $('#waffen'); return b.offsetLeft + b.offsetWidth / 2 - box.clientWidth / 2; }
   _nearest(ok = () => true) { const box = $('#waffen'); let best = null, d = 1e9; for (const b of box.children) { const k = Math.abs(this._mid(b) - box.scrollLeft); if (k < d && ok(b)) { d = k; best = b; } } return best; }
   pickArm(s, swiped) {
-    if (this.duo) { this.duoBoard(); return; } const box = $('#waffen'), inv = this.model.invs[s.pid]; $('#waffenName').replaceChildren(ITEMS[s.weapon].n, s.weapon === 'kugel' || !inv ? '' : el('i', {}, `×${inv.inv[s.weapon]}`));
+    if (this.duo) { this.duoBoard(); return; } if (this.spukt) return; const box = $('#waffen'), inv = this.model.invs[s.pid]; $('#waffenName').replaceChildren(ITEMS[s.weapon].n, s.weapon === 'kugel' || !inv ? '' : el('i', {}, `×${inv.inv[s.weapon]}`));
     const cur = this.tapped || this._nearest(b => b.dataset.id === s.weapon); for (const b of box.children) b.setAttribute('aria-selected', b === cur); if (!cur || swiped) return;
     if (Math.abs(this._mid(cur) - box.scrollLeft) > 2) { this.rollT = performance.now() + 450; box.scrollTo({ left: this._mid(cur), behavior: this.app.view.reduced ? 'auto' : 'smooth' }); }
   }
@@ -239,7 +245,7 @@ class UI {
   }
   duoBoard() {
     const K = (p, ...a) => a.map(x => Keys.of(p, x)).join(' '), keys = ['duoA', 'duoB'].map(p => [`${K(p, 'left', 'right')} zielen, ${K(p, 'fire')} halten: Feuer`, `${K(p, 'prev', 'next')} Waffe, ${K(p, 'walkL', 'walkR')} laufen, ${K(p, 'kuppel')} Kuppel, ${K(p, 'flicken')} Flicken`]);
-    [...$('#duo').children].forEach((box, i) => { const s = this.app.seats[i], inv = s && this.model.invs[s.pid], p = s && this.model.player(s.pid); if (!p || !inv) return; box.style.setProperty('--c', COLORS[p.color].c); box.replaceChildren(Art.icon(s.weapon, 44), el('b', {}, `${ITEMS[s.weapon].n}${s.weapon === 'kugel' ? '' : ` ×${inv.inv[s.weapon]}`}`), el('small', {}, keys[i][0], el('br'), keys[i][1])); });
+    [...$('#duo').children].forEach((box, i) => { const s = this.app.seats[i], inv = s && this.model.invs[s.pid], p = s && this.model.player(s.pid); if (!p || !inv) return; box.style.setProperty('--c', COLORS[p.color].c); if (this.app.dead.has(s.pid)) { const P = i ? 'duoB' : 'duoA'; box.replaceChildren(Art.icon('spuk', 44), el('b', {}, 'Geisterbombe'), el('small', {}, `${K(P, 'left', 'right')} schweben, ${K(P, 'fire')}: Bombe`, el('br'), `${K(P, 'kuppel')} dreht den Wind`)); return; } box.replaceChildren(Art.icon(s.weapon, 44), el('b', {}, `${ITEMS[s.weapon].n}${s.weapon === 'kugel' ? '' : ` ×${inv.inv[s.weapon]}`}`), el('small', {}, keys[i][0], el('br'), keys[i][1])); });
   }
   shout(big, small, short) { const a = $('#ansage'); a.classList.toggle('klein', !!short); a.replaceChildren(...(big ? [el('span', {}, big)] : []), ...(small ? [el('small', {}, small)] : [])); clearTimeout(this.shoutT); }
   say(big, small, ms, short) { this.shout(big, small, short); if (ms) this.shoutT = setTimeout(() => this.shout(''), ms); }
@@ -257,10 +263,14 @@ class UI {
     if (!m.live && m.phaseEnd && !m.last && app.phase === 'battle') { const n = clamp(Math.ceil((m.phaseEnd - now) / 1000 - 0.4), 1, 3); if (n !== this.count) { this.count = n; this.shout(String(n), `Runde ${m.round} von ${m.cfg.rounds}: ${app.view.B.n}`); app.audio.play('count'); } }
     const w = Math.round(S.wind); if (w !== this.windV) { this.windV = w; $('#wind').style.setProperty('--w', clamp(w * 0.85, -50, 50)); $('#wind b').textContent = Math.abs(w) < 3 ? 'still' : w < 0 ? `← ${-w}` : `${w} →`; $('#wind').setAttribute('aria-label', `Wind ${Math.abs(w)} nach ${w < 0 ? 'links' : 'rechts'}`); }
     if (this.floodT && m.live) { const s = Math.ceil((this.floodT - now) / 1000), t = s > 0 && s <= 20 ? `Flut in ${s}` : ''; if (t !== this.clockV && s > 0) { this.clockV = t; $('#uhr').textContent = t; } }
-    const s = app.seats[0], t = s && S.towers.find(q => q.id === s.pid), on = !!(t && t.alive && m.live); $('#feuer').hidden = !t || !t.alive || this.duo; $('#lade').hidden = $('#sofort').hidden = !t || !t.alive || this.duo; $('#beine').hidden = !(t && t.alive && t.legs) || this.duo;
+    const s = app.seats[0], t = s && S.towers.find(q => q.id === s.pid), on = !!(t && t.alive && m.live), spukt = !!app.geist(s), raus = app.seats.length > 0 && app.seats.every(q => app.dead.has(q.pid)) && m.live;
+    if (spukt !== this.spukt) { this.spukt = spukt; this.gaugeV = ''; $('#hud').classList.toggle('spukt', spukt); this.arms(); }
+    $('#feuer').hidden = $('#sofort').hidden = !t || !(t.alive || spukt) || this.duo; $('#lade').hidden = !t || !t.alive || this.duo; $('#beine').hidden = !(t && (spukt || (t.alive && t.legs))) || this.duo;
+    $('#spulen').hidden = !raus || app.multi; if (raus && !app.multi) { const x = app.src.speed > 1 ? 'Wieder normal' : 'Vorspulen'; if ($('#spulen').textContent !== x) $('#spulen').textContent = x; }
     if (t && !this.duo) {
+      if (spukt) { const w = Math.round(t.steam / 2) * 2, b = $('#sofort .wind'); if (b && w !== this.puste) { this.puste = w; b.style.setProperty('--p', w + '%'); b.classList.toggle('leer', w < 100); } }
       const o = t.cool > 0 ? Math.round((t.cool / t.coolMax) * 100) : 0, c = s.held ? s.c : 0, F = $('#feuer'), key = `${o}|${Math.round(c * 200)}|${s.mark.toFixed(2)}|${on}|${!!s.shot}|${s.held}`;
-      if (key !== this.gaugeV) { this.gaugeV = key; $('#ring').style.strokeDashoffset = o; $('#glut').style.strokeDasharray = `${c * 75} 200`; $('#glut').style.stroke = mix('#f4b41f', '#ff5a3c', c); $('#marke').style.transform = `rotate(${-135 + s.mark * 270}deg)`; F.classList.toggle('laedt', o > 0 || !on); F.classList.toggle('druck', s.held); F.classList.toggle('wartet', !!s.shot && !s.held); $('#feuer span').textContent = s.held ? String(Math.round(c * 100)) : s.shot ? 'Lädt' : 'Feuer'; }
+      if (key !== this.gaugeV) { this.gaugeV = key; $('#ring').style.strokeDashoffset = o; $('#glut').style.strokeDasharray = `${c * 75} 200`; $('#glut').style.stroke = mix('#f4b41f', '#ff5a3c', c); $('#marke').style.transform = `rotate(${-135 + s.mark * 270}deg)`; F.classList.toggle('laedt', o > 0 || !(on || spukt)); F.classList.toggle('druck', s.held); F.classList.toggle('wartet', !!s.shot && !s.held); $('#feuer span').textContent = s.held ? String(Math.round(c * 100)) : s.shot ? 'Lädt' : spukt ? 'Bombe' : 'Feuer'; }
       if (t.legs) { $('#dampf i').style.width = t.steam + '%'; $('#dampf').classList.toggle('leer', t.steam < 18); }
     }
     this.tips(t, on, S);
@@ -270,7 +280,9 @@ class UI {
     if (app.src?.net?.hostPause) text = 'Der Gastgeber hat das Spiel gerade nicht offen.';
     else if (app.src?.net?.lagging?.()) text = 'Warte auf die Verbindung …';
     else if (!s && app.multi && !app.watch) text = 'Du schaust zu und steigst in der nächsten Runde ein.';
-    else if (s && app.seats.every(q => app.dead.has(q.pid)) && !this.model.last) text = app.multi ? 'Dein Turm ist Schutt. Schau, wer übrig bleibt.' : 'Dein Turm ist Schutt. Tippe zum Vorspulen.';
+    else if (s && app.seats.every(q => app.dead.has(q.pid)) && !this.model.last) {
+      const K = a => Keys.of('solo', a); if (this.duo) text = 'Beide Türme sind Schutt. Spukt weiter oder spult vor.'; else if (s.spuke < 2) text = TOUCH ? 'Du spukst! Zieh auf dem Bild zum Schweben und wirf Bomben.' : `Du spukst! Schweb mit der Maus oder ${K('walkL')} und ${K('walkR')}. Klick oder ${K('fire')} wirft Bomben.`; else if (s.spuke < 4) text = TOUCH ? 'Der runde Knopf neben „Bombe“ dreht den Wind.' : `${K('kuppel')} dreht den Wind. Gewinnen geht nicht mehr, ärgern schon.`;
+    }
     else if (on && !this.duo) {
       const K = a => Keys.of('solo', a), many = app.arms(s).length > 1, next = n => { this.tipStep = n; this.tipT = now + 700; };
       if (now < (this.tipT || 0)) text = this.tipV;
@@ -281,6 +293,14 @@ class UI {
     }
     if (text !== this.tipV) { this.tipV = text; if (text) $('#tipp').textContent = text; $('#tipp').classList.toggle('da', !!text); }
   }
+
+  /* ----------------------------------------------- Schuss der Runde --- */
+  schuss(b, film) {
+    this.show('schuss'); const m = this.model, app = this.app, p = b && m.player(b.o); $('#schuss').classList.toggle('ohne', !film); $('#schussWeiter').hidden = !app.seats.length && !app.isHost; $('#schussWeiter').disabled = false; $('#schussWeiter').textContent = 'Weiter'; if (!p) return;
+    const was = b.dumm ? [b.dumm > 1 ? 'schießt sich selbst vom Hügel' : 'trifft sich selbst', `${b.selbst} Schaden`] : [b.id === 'spuk' ? 'aus dem Jenseits' : b.tot > 1 ? 'räumt gleich doppelt ab' : '', `${b.dmg} Schaden`, b.tot ? mal(b.tot, 'Abschuss', 'Abschüsse') : '', b.id !== 'spuk' && b.weit >= 160 ? `${meter(b.weit)} Meter weit` : ''];
+    $('#schussWer').replaceChildren(Art.portrait(p.design, p.color, 104)); $('#schussName').textContent = `${b.id === 'spuk' ? SPUK.n : ITEMS[b.id].n} von ${p.name}`; $('#schussWas').textContent = was.filter(Boolean).join(' · '); if (film) Object.assign(app.view.regie, { o: $('#schussTitel').offsetHeight, u: $('#schussTafel').offsetHeight }); $('#schussWeiter').focus({ preventScroll: true });
+  }
+  schussDone() { const app = this.app, b = $('#schussWeiter'); if (!app.seats.length) { app.src.match && (app.src.match.timer = 0); return; } for (const s of app.seats) app.src.cmd(s.pid, 'ready', 1); if (app.multi) { b.disabled = true; b.textContent = 'Gleich …'; } }
 
   /* ------------------------------------------------------ Zeughaus --- */
   shop() {
@@ -332,9 +352,11 @@ class UI {
   final() {
     this.show('finale'); this.resize(); const m = this.model, app = this.app, rows = m.final || [], first = m.player(rows[0]?.[0]), mine = first && app.uids.includes(first.uid) && app.uids.length === 1;
     $('#finaleTitel').textContent = !first ? '' : mine ? 'Der Hügel gehört dir!' : `${first.name} gehört der Hügel!`; app.audio.play(mine || !app.seats.length || app.uids.length > 1 ? 'win' : 'lose');
-    const hMax = clamp(innerHeight * 0.36, 138, 250), order = rows.map((r, i) => ({ r, i, p: m.player(r[0]) })).filter(o => o.p), narrow = innerWidth < 560, on = narrow ? order.slice(0, 3) : order, rest = narrow ? order.slice(3) : [], show = on.length > 2 ? [on[1], on[0], ...on.slice(2)] : on, size = clamp(innerHeight * 0.2, 60, 170);
+    const hMax = innerHeight < 560 ? 92 : clamp(innerHeight * 0.36, 138, 250), order = rows.map((r, i) => ({ r, i, p: m.player(r[0]) })).filter(o => o.p), narrow = innerWidth < 560, on = narrow ? order.slice(0, 3) : order, rest = narrow ? order.slice(3) : [], show = on.length > 2 ? [on[1], on[0], ...on.slice(2)] : on, size = clamp(innerHeight * 0.2, 60, 170);
     $('#podest').replaceChildren(...show.map(({ r, i, p }) => el('div', { class: 'stufe' }, Art.portrait(p.design, p.color, i ? size * 0.8 : size, i > 2 ? 2 : i ? 1 : 0), el('span', {}, p.name), el('div', { style: { '--h': Math.max(78 - i, Math.round(hMax * [1, 0.76, 0.6, 0.48, 0.42, 0.38][i])) } }, el('b', {}, `${i + 1}.`), `★ ${r[1]}`, el('br'), el('small', {}, `${taler(r[4])} Schaden`)))));
     $('#podestRest').replaceChildren(...rest.map(({ r, i, p }) => el('li', {}, el('b', {}, `${i + 1}.`), Art.portrait(p.design, p.color, 34), el('span', {}, p.name), el('small', {}, `${taler(r[4])} Schaden`), el('em', {}, `★ ${r[1]}`))));
+    const T = { weit: ['Längster Schuss', v => `${meter(v)} Meter`], selbst: ['Trifft am liebsten sich selbst', v => `${v}-mal`], nass: ['Geht gern baden', v => `${v}-mal`], spuk: ['Fleißigster Geist', v => `${v} Schaden`], kisten: ['Kistenjäger', v => mal(v, 'Kiste', 'Kisten')], daneben: ['Viel Lärm um nichts', v => `${v}-mal daneben`], genau: ['Scharfes Auge', v => `${v} % Treffer`] };
+    const breit = innerWidth >= 1100 ? 4 : innerHeight < 560 && innerWidth < 760 ? 2 : 3; $('#preise').replaceChildren(...m.preise.filter(([k, id]) => T[k] && m.player(id)).slice(0, breit).map(([k, id, v]) => { const p = m.player(id); return el('li', {}, el('i', {}, Art.portrait(p.design, p.color, 64)), el('div', {}, el('b', {}, T[k][0]), el('span', {}, `${p.name}, ${T[k][1](v)}`))); }));
     $('#btnNochmal').hidden = !app.isHost; $('#btnNochmal').textContent = app.multi ? 'Zurück in den Raum' : 'Revanche';
     $('#finaleHinweis').hidden = !app.multi || app.isHost; $('#finaleHinweis').textContent = 'Bleib hier: Der Gastgeber kann gleich die nächste Partie starten.';
   }

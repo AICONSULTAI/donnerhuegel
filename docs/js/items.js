@@ -40,6 +40,9 @@ const ITEMS = {
 const ITEM_IDS = Object.keys(ITEMS);
 for (const id of ITEM_IDS) ITEMS[id].id = id;
 const FIREABLE = ITEM_IDS.filter(id => ITEMS[id].reload);
+/* Wer raus ist, spukt weiter: kleine Bomben, und ab und zu dreht der Geist den Wind.
+   wind/start: Sekunden, bis der Wind wieder bzw. zum ersten Mal gedreht werden kann */
+const SPUK = { n: 'Geisterbombe', reload: 3.4, r: 30, d: 9, wind: 14, start: 5 };
 const SHOP_GROUPS = [
   ['gang', 'Bewegung', 'Stellung wechseln statt einstecken'],
   ['schuss', 'Geschosse', 'Was es krachen lässt'],
@@ -49,7 +52,7 @@ const SHOP_GROUPS = [
 
 /* Alles, was als Objekt durch die Luft fliegt oder am Boden liegt */
 const KINDS = ['kugel', 'drilling', 'hopser', 'fass', 'maulwurf', 'brummer', 'frost', 'feuer', 'regen', 'tropfen',
-  'beben', 'nase', 'luftpost', 'paket', 'strudel', 'sonne', 'portal', 'wall', 'flamme'];
+  'beben', 'nase', 'luftpost', 'paket', 'strudel', 'sonne', 'portal', 'wall', 'flamme', 'spuk'];
 
 const EMOTES = ['Daneben!', 'Autsch!', 'Na warte …', 'Hihi!', 'Sitzt!', 'Prost!'];
 

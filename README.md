@@ -5,6 +5,8 @@
 - allein gegen 1 bis 5 Computertürme in drei Stärken
 - bis zu 6 Leute auf Handys und Laptops, bunt gemischt, über Raumcode oder QR-Code
 - zu zweit an einer Tastatur
+- wer raus ist, spukt weiter: als Geist über dem Hügel schweben, kleine Bomben werfen, den Wind drehen
+- nach jeder Runde läuft der beste (oder dümmste) Schuss noch einmal in Zeitlupe, zum Schluss gibt es Spaßpreise
 - Leben der Türme einstellbar: wenig (150), normal (300) oder viel (500 Punkte); eine Eisenkugel nimmt 20
 - Einladung per Link, der auch in Chats mit Vorschaubild erscheint; auf dem Handy als App auf den Startbildschirm legbar
 - 25 Dinge im Zeughaus, davon vier, mit denen man die Stellung wechselt: Wanderbeine, Sprungfeder, Portalkugel, Erdwall
@@ -58,6 +60,7 @@ Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder
 | `ai.js`, `match.js` | Computergegner, Runden, Geld, Laden |
 | `net.js` | Mehrspieler: Direktverbindung, WebSocket oder Claude-Raum |
 | `view.js`, `art.js`, `biomes.js`, `audio.js` | Bild und Ton |
+| `film.js` | filmt die Runde auf jedem Gerät mit und zeigt den Schuss der Runde |
 | `ui.js`, `main.js` | Bedienung und Ablauf |
 | `tasten.js` | Tastenbelegung: Vorgaben, eigene Tasten, Beschriftung |
 

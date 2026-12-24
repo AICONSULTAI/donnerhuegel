@@ -6,14 +6,23 @@ const BIOME_IDS = ['wiese', 'abend', 'nacht', 'frost', 'duene', 'glut'];
 const worldWidth = n => [1560, 1560, 1560, 1680, 1860, 2060, 2240][clamp(n, 0, 6)];
 const START_KIT = { drilling: 4, hopser: 2, brummer: 2, kuppel: 1, flicken: 1 };
 
+/* Was am Ende für die Spaßpreise zählt, über die ganze Partie */
+const STAT0 = { schuss: 0, treffer: 0, selbst: 0, weit: 0, nass: 0, kisten: 0, spuk: 0 };
+/* Zeitplan der Wiederholung. flug: Spielsekunden vom Abschuss bis zum Einschlag.
+   Je Abschnitt: von, bis (Spielzeit ab Abschuss), Tempo. Rund um den Einschlag wird es langsam. */
+const regie = flug => [[-0.4, flug - 0.3, clamp((flug + 0.1) / 2.6, 0.6, 2.4)], [flug - 0.3, flug + 0.35, 0.25], [flug + 0.35, flug + 1.4, 0.75]];
+const regieDauer = flug => regie(flug).reduce((s, [a, b, v]) => s + Math.max(0, b - a) / v, 0);
+
 class Match {
   constructor(cfg, onEvent) {
     this.cfg = { rounds: 5, cpu: 3, level: 1, biome: 'zufall', hp: LEBEN0, start: 600, multi: false, attract: false, ...cfg };
     this.onEvent = onEvent; this.players = []; this.phase = 'lobby'; this.round = 0;
     this.sim = null; this.acc = 0; this.scale = 1; this.slowT = 0; this.timer = 0; this.paused = false;
-    this.roundEv = null; this.lastBiome = '';
+    this.roundEv = null; this.lastBiome = ''; this.rate = 1; this.spukT = 0; this.best = null;
   }
   emit(...ev) { this.onEvent(ev); }
+  /* wie schnell die Schlacht gerade läuft: Zeitlupe mal Zeitraffer */
+  get tempo() { return this.scale * this.rate; }
 
   /* --- Mitspieler --------------------------------------------------- */
   addPlayer({ uid = '', name, color, design, ai = -1, peer = '' }) {
@@ -25,7 +34,7 @@ class Match {
     const p = {
       id, uid, name: this._free(String(name || 'Turm').slice(0, 14), null), color, design, ai, peer, conn: true, ready: false,
       money: this.cfg.start, inv: { ...START_KIT }, equip: {}, receipts: [],
-      stars: 0, kills: 0, dmg: 0, wins: 0, rDmg: 0, rKills: 0, bot: ai >= 0 ? new Bot(ai) : null,
+      stars: 0, kills: 0, dmg: 0, wins: 0, rDmg: 0, rKills: 0, rSpuk: 0, stat: { ...STAT0 }, bot: ai >= 0 ? new Bot(ai) : null,
     };
     this.players.push(p); this._roster(); this._inv(p);
     return p;
@@ -49,9 +58,12 @@ class Match {
     const p = this.player(id); if (!p || p.conn === on) return;
     p.conn = on; p.bot = on ? null : new Bot(1);
     if (!on && this.phase === 'lobby') { this.removePlayer(id); this.fillBots(); return; }
-    if (!on) p.ready = true;
+    if (!on) p.ready = true; else this.spuke(p);
     this._roster(); this._checkReady();
   }
+  /* Menschen spuken weiter, Computer bleiben Schutt */
+  geist(pid) { const p = this.player(pid); return !!p && p.ai < 0 && p.conn; }
+  spuke(p) { const t = this.phase === 'battle' && this.sim?.tower(p.id); if (t && !t.alive && this.geist(p.id)) this.sim.erwecke(t); }
   setProfile(id, name, color, design) {
     const p = this.player(id); if (!p) return;
     p.name = this._free(String(name || 'Turm').slice(0, 14), p);
@@ -76,9 +88,9 @@ class Match {
     const style = pick(STYLES), floodAt = (62 + this.players.length * 4) * (0.35 + (this.cfg.hp / 100) * 0.6);   // mehr Leben, längere Runde: die Flut kommt entsprechend später
     // im ersten Gefecht darf jeder die Wanderbeine ausprobieren
     if (this.round === 1 && !this.cfg.attract) for (const p of this.players) p.equip.beine = 1;
-    for (const p of this.players) { p.rDmg = p.rKills = 0; p.ready = false; p.receipts = []; if (p.bot) p.bot = new Bot(p.ai >= 0 ? p.ai : 1); }
+    for (const p of this.players) { p.rDmg = p.rKills = p.rSpuk = 0; p.ready = false; p.receipts = []; if (p.bot) p.bot = new Bot(p.ai >= 0 ? p.ai : 1); }
     this.sim = new Sim({ seed, W, style, players: this.players, bank: this, hp: this.cfg.attract ? 100 : this.cfg.hp, floodAt: this.cfg.attract ? 999 : floodAt, wind0: Math.round(rand(-30, 30)) });
-    this.scale = 1; this.slowT = 0; this.timer = this.cfg.attract ? 0.6 : 3.4; this.ending = false;
+    this.scale = this.rate = 1; this.slowT = this.spukT = 0; this.timer = this.cfg.attract ? 0.6 : 3.4; this.ending = false; this.best = null;
     this.roundEv = ['round', this.round, seed, biome, style, W, this.players.length];
     for (const p of this.players) this._inv(p);
     this._roster();
@@ -92,12 +104,12 @@ class Match {
     p.inv[id]--; if (p.ai < 0) this.emit('amm', pid, id, p.inv[id]);
     return true;
   }
-  damage(src, dst, n) { const p = this.player(src); if (p) { p.dmg += n; p.rDmg += n; p.money += n * this.lohn; } }
+  damage(src, dst, n, cause) { const p = this.player(src); if (p && cause === 'spuk') { p.rSpuk += n; p.stat.spuk += n; p.money += n * this.lohn; } else if (p) { p.dmg += n; p.rDmg += n; p.money += n * this.lohn; } }
   /* Taler je Schadenspunkt: ein voll abgeräumter Turm bringt bei jedem Leben ähnlich viel, bei längeren Runden etwas mehr */
   get lohn() { return this.cfg.hp <= 150 ? 4 : this.cfg.hp <= 300 ? 3 : 2; }
-  kill(src, dst) { const p = this.player(src); if (p && src !== dst) { p.kills++; p.rKills++; p.stars++; p.money += 250; } }
+  kill(src, dst, cause) { const p = this.player(src), d = this.player(dst); if (cause === 'wasser' && d) d.stat.nass++; if (p && src !== dst && this.sim.tower(src)?.geist && cause === 'spuk') return; if (p && src !== dst) { p.kills++; p.rKills++; p.stars++; p.money += 250; } }
   loot(pid) {
-    const p = this.player(pid), r = Math.random(); let label;
+    const p = this.player(pid), r = Math.random(); let label; p.stat.kisten++;
     if (r < 0.28) { p.money += 250; label = '+250 Taler'; }
     else {
       const id = r < 0.42 ? pick(['flicken', 'kuppel']) : pick(['brummer', 'regen', 'nase', 'hopser', 'maulwurf', 'beben', 'lanze', 'frost', 'feuer', 'portal', 'feder', 'luftpost', 'strudel']);
@@ -110,16 +122,44 @@ class Match {
     this.ending = true; this.timer = 5.2; this.slowT = 1.5; this.scale = 0.28;
     const w = this.player(this.sim.winner);
     if (w) { w.stars += 3; w.wins++; w.money += 400; }
-    const rows = this.players.map(p => { p.money += 400; return [p.id, p.rDmg, p.rKills, 400 + p.rDmg * this.lohn + p.rKills * 250 + (p === w ? 400 : 0)]; });
+    const rows = this.players.map(p => { p.money += 400; return [p.id, p.rDmg, p.rKills, 400 + (p.rDmg + p.rSpuk) * this.lohn + p.rKills * 250 + (p === w ? 400 : 0)]; });
     for (const p of this.players) p.equip = {};
     this.emit('end', this.sim.winner, rows); this._roster();
+  }
+  /* Nach dem Jubel: Schüsse auswerten und den schönsten (oder dümmsten) noch einmal zeigen */
+  _nachlese() {
+    if (this.cfg.attract) { this._afterRound(); return; }
+    let best = null, top = 25;
+    for (const s of this.sim.salven) {
+      const p = this.player(s.o), it = ITEMS[s.id]; if (!p) continue;
+      if (s.id !== 'spuk' && it.d > 0) { p.stat.schuss++; if (s.dmg) p.stat.treffer++; }
+      if (s.selbst && s.id !== 'spuk') p.stat.selbst++;
+      if (s.dmg && s.id !== 'spuk') p.stat.weit = Math.max(p.stat.weit, Math.round(s.weit));
+      const stark = s.dmg ? s.dmg + s.tot * 70 + (s.opfer.length - 1) * 35 + Math.min(80, s.weit / 25) * Math.min(1, s.dmg / 12) : 0, dumm = s.selbst * 1.6 + (s.hin ? 120 : 0), w = Math.max(stark, dumm);
+      if (w > top && s.th < 9) { top = w; best = { nr: s.nr, o: s.o, id: s.id, flug: Math.round(s.th * 100) / 100, dmg: s.dmg, tot: s.tot, weit: Math.round(s.weit), selbst: s.selbst, dumm: dumm > stark ? (s.hin ? 2 : 1) : 0, x: s.x, y: s.y }; }
+    }
+    this.best = best; if (!best) { this._afterRound(); return; }
+    this.phase = 'schuss'; this.timer = regieDauer(best.flug) + 0.5;
+    for (const p of this.players) p.ready = !p.conn || p.ai >= 0;
+    this._roster(); this.emit('schuss', best); this.emit('phase', 'schuss', this.timer); this._checkReady();
+  }
+  /* Spaßpreise: [Titel, Spieler, Wert]. Wer noch keinen hat, kommt eher dran. */
+  preise() {
+    const out = [], hat = new Set(), quote = p => p.stat.treffer / p.stat.schuss, viel = p => p.stat.schuss >= 6;
+    const vergib = (key, wert, ab, zeig = wert) => {
+      const l = this.players.map(p => [p, wert(p)]).filter(q => q[1] >= ab).sort((a, b) => b[1] - a[1]); if (!l.length) return;
+      const p = (l.find(q => q[1] >= l[0][1] * 0.999 && !hat.has(q[0].id)) || l[0])[0]; hat.add(p.id); out.push([key, p.id, zeig(p)]);
+    };
+    vergib('weit', p => p.stat.weit, 200); vergib('selbst', p => p.stat.selbst, 1); vergib('nass', p => p.stat.nass, 1); vergib('spuk', p => p.stat.spuk, 8);
+    vergib('kisten', p => p.stat.kisten, 2); vergib('daneben', p => (viel(p) ? 1 - quote(p) : 0), 0.5, p => p.stat.schuss - p.stat.treffer); vergib('genau', p => (viel(p) ? quote(p) : 0), 0.3, p => Math.round(quote(p) * 100));
+    const wievielter = (a, i) => out.slice(0, i).filter(b => b[1] === a[1]).length;   // erst für jeden einen, höchstens zwei
+    return [...out.filter((a, i) => wievielter(a, i) === 0), ...out.filter((a, i) => wievielter(a, i) === 1)];
   }
   _afterRound() {
     if (this.cfg.attract) { this.round = 0; this.nextRound(); return; }
     if (this.round >= this.cfg.rounds) {
       this.phase = 'final';
-      const rank = this.ranking().map(p => [p.id, p.stars, p.wins, p.kills, p.dmg]);
-      this.emit('phase', 'final', 0); this.emit('final', rank); return;
+      this.emit('phase', 'final', 0); this.emit('final', this.rang(), this.preise()); return;
     }
     this.phase = 'shop'; this.timer = this.cfg.multi ? 60 : 1e9;
     for (const p of this.players) {
@@ -129,6 +169,7 @@ class Match {
     }
     this._roster(); this.emit('phase', 'shop', this.cfg.multi ? this.timer : 0); this._checkReady();
   }
+  rang() { return this.ranking().map(p => [p.id, p.stars, p.wins, p.kills, p.dmg]); }
   ranking() { return [...this.players].sort((a, b) => b.stars - a.stars || b.dmg - a.dmg); }
   _buy(p, id) {
     const it = ITEMS[id];
@@ -143,7 +184,10 @@ class Match {
     if (ITEMS[id].runde) delete p.equip[id]; else p.inv[id] -= ITEMS[id].pack;
     return true;
   }
-  _checkReady() { if (this.phase === 'shop' && this.players.every(p => p.ready || p.ai >= 0 || !p.conn)) this.timer = Math.min(this.timer, 0.4); }
+  _checkReady() {
+    if (this.phase === 'schuss' && this.players.every(p => p.ready || p.ai >= 0 || !p.conn) && this.players.some(p => p.ai < 0 && p.conn)) this.timer = 0;
+    if (this.phase === 'shop' && this.players.every(p => p.ready || p.ai >= 0 || !p.conn)) this.timer = Math.min(this.timer, 0.4);
+  }
 
   /* --- Eingaben (lokal oder übers Netz, immer mit pid) -------------- */
   input(pid, i) {
@@ -151,6 +195,7 @@ class Match {
     if (Number.isFinite(i.ang)) t.ang = clamp(i.ang, -30, 210);
     if (Number.isFinite(i.pow)) t.pow = clamp(i.pow, 5, 100);
     if (ITEMS[i.weapon]) t.weapon = i.weapon;
+    if (t.geist) { t.move = Number.isFinite(i.move) ? clamp(i.move, -1, 1) : 0; if (Math.abs(t.move) > 0.1) this.spukT = 7; return; }   // Geister gleiten stufenlos
     t.move = i.move > 0 ? 1 : i.move < 0 ? -1 : 0;
   }
   cmd(pid, name, ...a) {
@@ -158,12 +203,13 @@ class Match {
     const t = this.sim && this.sim.tower(pid);
     switch (name) {
       case 'fire':
-        if (t && this.phase === 'battle') { this.input(pid, { ang: a[1], pow: a[2], weapon: a[0], move: t.move }); this.sim.fire(t, a[0]); if (this.sim.live) this.calm = 0; }
+        if (t?.geist && this.phase === 'battle') { this.spukT = 7; this.sim.spuk(t); }
+        else if (t && this.phase === 'battle') { this.input(pid, { ang: a[1], pow: a[2], weapon: a[0], move: t.move }); this.sim.fire(t, a[0]); if (this.sim.live) this.calm = 0; }
         break;
-      case 'use': if (t && this.phase === 'battle') this.sim.use(t, a[0]); break;
+      case 'use': if (t?.geist && this.phase === 'battle') { this.spukT = 7; this.sim.drehe(t); } else if (t && this.phase === 'battle') this.sim.use(t, a[0]); break;
       case 'buy': if (this.phase === 'shop' && this._buy(p, a[0])) this._inv(p); break;
       case 'back': if (this.phase === 'shop' && this._refund(p, a[0])) this._inv(p); break;
-      case 'ready': if (this.phase === 'shop' && p.ready !== !!a[0]) { p.ready = !!a[0]; this._roster(); this._checkReady(); } break;
+      case 'ready': if ((this.phase === 'shop' || this.phase === 'schuss') && p.ready !== !!a[0]) { p.ready = !!a[0]; this._roster(); this._checkReady(); } break;
       case 'say': if (EMOTES[a[0]] && this.phase === 'battle') this.emit('say', pid, a[0]); break;
     }
   }
@@ -175,10 +221,12 @@ class Match {
     if (this.phase === 'battle') {
       if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.scale = 1; }
       const sim = this.sim;
-      if (!sim.live && !this.ending) { this.timer -= dt; if (this.timer <= 0) { sim.live = true; this.emit('go'); } }
-      // online nur noch Computer übrig: zügig zu Ende, damit niemand lange zusehen muss
-      const rest = this.cfg.multi && sim.live && !this.ending && !this.players.some(p => p.ai < 0 && p.conn && sim.tower(p.id)?.alive);
-      this.acc = Math.min(this.acc + dt * this.scale * (rest ? 2.5 : 1), 0.2);
+      if (!sim.live && !this.ending) { this.timer -= dt; if (this.timer <= 0) { sim.live = true; this.emit('go', Math.round((sim.floodAt - sim.t) * 10) / 10); } }
+      // online nur noch Computer übrig und niemand spukt: zügig zu Ende, damit niemand lange zusehen muss
+      if (this.spukT > 0) this.spukT -= dt;
+      const rest = this.cfg.multi && !(this.spukT > 0) && sim.live && !this.ending && !this.players.some(p => p.ai < 0 && p.conn && sim.tower(p.id)?.alive);
+      this.rate += ((rest ? 2.5 : 1) - this.rate) * Math.min(1, dt * 4);
+      this.acc = Math.min(this.acc + dt * this.tempo, 0.2);
       if (this.calm > 0 && sim.live) this.calm -= dt;   // allererste Partie: die Computer warten auf deinen ersten Schuss
       while (this.acc >= TICK) {
         this.acc -= TICK;
@@ -190,7 +238,9 @@ class Match {
         if (sim.out.length) { const o = sim.out; sim.out = []; for (const ev of o) this._relay(ev); }
       }
       if (sim.over && !this.ending) this._finishRound();
-      if (this.ending) { this.timer -= dt; if (this.timer <= 0) this._afterRound(); }
+      if (this.ending) { this.timer -= dt; if (this.timer <= 0) this._nachlese(); }
+    } else if (this.phase === 'schuss') {
+      this.timer -= dt; if (this.timer <= 0) this._afterRound();
     } else if (this.phase === 'shop') {
       this.timer -= dt; if (this.timer <= 0) this.nextRound();
     }
@@ -209,7 +259,7 @@ class Match {
   /* Gleiche Leute, neue Partie */
   reset() {
     this.phase = 'lobby'; this.round = 0; this.sim = null; this.roundEv = null; this.ending = false;
-    for (const p of this.players) Object.assign(p, { money: this.cfg.start, inv: { ...START_KIT }, equip: {}, receipts: [], stars: 0, kills: 0, dmg: 0, wins: 0, ready: false });
+    for (const p of this.players) Object.assign(p, { money: this.cfg.start, inv: { ...START_KIT }, equip: {}, receipts: [], stars: 0, kills: 0, dmg: 0, wins: 0, stat: { ...STAT0 }, ready: false });
     this.players = this.players.filter(p => p.conn);
     this.fillBots(); for (const p of this.players) this._inv(p); this.emit('phase', 'lobby', 0);
   }
@@ -220,7 +270,7 @@ class Match {
   }
   static load(s, onEvent) {
     const m = new Match(s.cfg, onEvent); m.round = s.round;
-    m.players = s.players.map(p => ({ ...p, receipts: [], bot: p.ai >= 0 ? new Bot(p.ai) : null }));
+    m.players = s.players.map(p => ({ ...p, rSpuk: 0, stat: { ...STAT0, ...p.stat }, receipts: [], bot: p.ai >= 0 ? new Bot(p.ai) : null }));
     return m;
   }
   resumeShop() {
@@ -233,7 +283,7 @@ const ATTRACT_INV = { drilling: 9, hopser: 9, fass: 9, brummer: 9, regen: 9, nas
 
 /* Was jedes Gerät über die Partie weiß. Wird nur aus Ereignissen gefüttert. */
 class Model {
-  constructor() { this.cfg = {}; this.players = []; this.invs = {}; this.phase = 'lobby'; this.phaseEnd = 0; this.round = 0; this.live = false; this.last = null; this.final = null; this.uid = ''; }
+  constructor() { this.cfg = {}; this.players = []; this.invs = {}; this.phase = 'lobby'; this.phaseEnd = 0; this.round = 0; this.live = false; this.last = null; this.final = null; this.preise = []; this.schuss = null; this.uid = ''; }
   get me() { return this.uid ? this.players.find(p => p.uid === this.uid) || null : null; }
   player(id) { return this.players.find(p => p.id === id); }
   apply(ev) {
@@ -248,10 +298,11 @@ class Model {
       case 'phase': this.phase = ev[1]; this.phaseEnd = ev[2] ? performance.now() + ev[2] * 1000 : 0; break;
       case 'go': this.live = true; break;
       case 'end': this.live = false; this.last = { winner: ev[1], rows: ev[2] }; break;
-      case 'final': this.final = ev[1]; break;
+      case 'final': this.final = ev[1]; this.preise = ev[2] || []; break;
+      case 'schuss': this.schuss = ev[1]; break;
       case 'sync': {   // voller Abgleich nach Beitritt oder Funkloch
         const s = ev[1]; this.apply(['cfg', s.c]); this.apply(['roster', s.r]);
-        this.round = s.n; this.live = !!s.live; this.last = null; if (s.f) this.final = s.f;
+        this.round = s.n; this.live = !!s.live; this.last = null; if (s.f) { this.final = s.f; this.preise = s.fp || []; } if (s.b) this.schuss = s.b;
         this.phase = s.p; this.phaseEnd = s.pe ? performance.now() + s.pe : 0; break;
       }
     }

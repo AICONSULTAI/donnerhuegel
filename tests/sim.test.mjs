@@ -107,3 +107,43 @@ run(`(() => {
   if (one > 1.1) throw new Error('zu früh schneller: ' + one); if (none < 2) throw new Error('nicht schneller: ' + none);
 })()`);
 console.log('ok  Zeitraffer, wenn nur Computer übrig sind');
+
+// 7. Geister: nur Menschen, sie schweben, werfen kleine Bomben, drehen den Wind, bekommen Taler, aber keine Sterne
+const spuk = run(`(() => {
+  const evs = [], m = new Match({ cpu: 1 }, ev => evs.push(ev)); m.addPlayer({ name: 'A' }); m.addPlayer({ name: 'B' }); m.start(); m.calm = 1e9; for (let i = 0; i < 260; i++) m.tick(1 / 60);
+  const s = m.sim, [a, b] = m.players.filter(p => p.ai < 0).map(p => s.tower(p.id)), c = s.tower(m.players.find(p => p.ai >= 0).id), A = m.player(a.id), lauf = n => { for (let i = 0; i < n; i++) m.tick(1 / 60); }, soll = (ok, t) => { if (!ok) throw new Error('Geist: ' + t); };
+  s.hurt(a, 9999, b.id, 'kugel'); soll(a.geist && !a.alive && a.rx, 'steht nicht auf'); lauf(120); soll(a.y < s.terrain.at(a.x) - 150, 'schwebt nicht'); soll(!s.over, 'Runde zu früh vorbei');
+  const x = a.x; for (let i = 0; i < 60; i++) { m.input(a.id, { move: x < s.W / 2 ? 0.5 : -0.5 }); m.tick(1 / 60); } soll(Math.abs(a.x - x) > 60 && Math.abs(a.x - x) < 200, 'fliegt falsch: ' + (a.x - x));
+  m.input(a.id, { move: 0 }); s.crates.length = 0; s.crateT = 1e9; s.wind = s.windGoal = 0; s.windT = 1e9; a.vx = 0; a.x = b.x; b.legs = false; const hp = b.hp, geld = A.money, sterne = A.stars, dmg = A.dmg; lauf(30); a.vx = 0; a.x = b.x;
+  soll(m.cmd(a.id, 'fire', 'brummer', 90, 100) === undefined && s.shots.filter(q => q.k === 'spuk').length === 1, 'wirft nicht'); m.cmd(a.id, 'fire', 'kugel', 90, 100); soll(s.shots.length === 1, 'wirft ohne Pause'); lauf(120);
+  const weg = hp - b.hp; soll(weg > 0 && weg <= SPUK.d, 'Schaden ' + weg); soll(A.money > geld && A.dmg === dmg && A.stat.spuk === weg, 'Abrechnung');
+  b.hp = 1; b.lastHit = -1; a.cool = 0; m.cmd(a.id, 'fire'); lauf(120); soll(!b.alive && b.geist, 'B ist nicht raus'); soll(A.stars === sterne && A.kills === 0, 'Geist bekommt Sterne'); soll(s.over && s.winner === c.id && !c.geist, 'Sieger');
+  soll(!s.spuk(a) && !s.drehe(a), 'spukt nach dem Ende');
+  const n = new Match({ cpu: 1 }, ev => evs.push(ev)); n.addPlayer({ name: 'A' }); n.addPlayer({ name: 'B' }); n.start(); n.calm = 1e9; for (let i = 0; i < 260; i++) n.tick(1 / 60);
+  const g = n.sim.towers.find(t => n.player(t.id).ai < 0); n.sim.hurt(g, 9999, -1, 'kugel'); n.sim.windGoal = 20; n.cmd(g.id, 'use', 'wind'); soll(n.sim.windGoal === 20, 'dreht sofort'); g.steam = 100; n.cmd(g.id, 'use', 'wind'); soll(n.sim.windGoal < -30 && g.steam === 0, 'dreht nicht');
+  const cp = n.sim.towers.find(t => n.player(t.id).ai >= 0); n.sim.hurt(cp, 9999, -1, 'kugel'); soll(!cp.geist, 'Computer spukt'); return { schaden: weg };
+})()`);
+console.log('ok  Geister', JSON.stringify(spuk));
+
+// 8. Schuss der Runde und Spaßpreise
+const schau = run(`(() => {
+  const res = { gezeigt: 0, runden: 0, dumm: 0, dauer: [], preise: {} };
+  for (let g = 0; g < 10; g++) {
+    const fires = new Set(); const m = new Match({ cpu: 4, level: g % 3, rounds: 3 }, ev => {
+      if (ev[0] === 'round') fires.clear(); if (ev[0] === 'fire') fires.add(ev[7]); if (ev[0] === 'spuk') fires.add(ev[4]); if (ev[0] === 'end') res.runden++;
+      if (ev[0] === 'schuss') { const b = ev[1]; res.gezeigt++; if (b.dumm) res.dumm++; if (!fires.has(b.nr) || !m.player(b.o) || !(b.dmg || b.selbst) || b.flug < 0) throw new Error('Schuss ' + JSON.stringify(b)); }
+      if (ev[0] === 'phase' && ev[1] === 'schuss') { res.dauer.push(ev[2]); if (ev[2] < 3 || ev[2] > 10) throw new Error('Wiederholung dauert ' + ev[2]); }
+      if (ev[0] === 'final') { if (!ev[2].length) throw new Error('keine Preise'); for (const [k, id, w] of ev[2]) { res.preise[k] = (res.preise[k] || 0) + 1; if (!m.player(id) || !(w > 0)) throw new Error('Preis ' + k); } }
+    });
+    m.start(); let k = 0; while (m.phase !== 'final' && k++ < 1e6) m.tick(1 / 60);
+  }
+  const d = res.dauer.sort((a, b) => a - b); res.dauer = [d[0], d[d.length >> 1], d.at(-1)].map(x => +x.toFixed(1)); return res;
+})()`);
+assert.ok(schau.gezeigt >= schau.runden * 0.8, JSON.stringify(schau));
+run(`(() => {   // überspringen: erst wenn alle Menschen wollen; alte Spielstände ohne Statistik laufen weiter
+  const m = new Match({ cpu: 0, multi: true, rounds: 2 }, () => {}); const p = m.addPlayer({ name: 'A' }), q = m.addPlayer({ name: 'B' }); m.start(); for (let i = 0; i < 260; i++) m.tick(1 / 60);
+  const a = m.sim.tower(p.id), b = m.sim.tower(q.id); a.ang = a.x < b.x ? 55 : 125; m.sim._salve(a, 'brummer'); m.sim.hurt(b, 9999, a.id, 'brummer'); for (let i = 0; i < 400 && m.phase === 'battle'; i++) m.tick(1 / 60);
+  if (m.phase !== 'schuss' || m.best.o !== p.id || m.best.tot !== 1) throw new Error('keine Wiederholung: ' + m.phase); m.cmd(p.id, 'ready', 1); m.tick(1 / 60); if (m.phase !== 'schuss') throw new Error('zu früh weiter'); m.cmd(q.id, 'ready', 1); m.tick(1 / 60); if (m.phase !== 'shop') throw new Error('nicht weiter'); if (p.ready) throw new Error('im Laden schon bereit');
+  const s = JSON.parse(JSON.stringify(m.save())); for (const r of s.players) { delete r.stat; delete r.rSpuk; } const n = Match.load(s, () => {}); n.resumeShop(); n.preise(); n.players[0].stat.kisten++; if (n.players[1].stat.kisten) throw new Error('Statistik geteilt');
+})()`);
+console.log('ok  Schuss der Runde und Spaßpreise', JSON.stringify(schau));

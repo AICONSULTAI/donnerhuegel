@@ -70,6 +70,8 @@ class Sound {
       case 'pick': T('triangle', 520, 780, 0.06, 0.16); break;
       case 'buy': T('sine', 1320, 1320, 0.09, 0.18); T('sine', 1760, 1760, 0.28, 0.2, 0.5, 0.07); N('highpass', 7000, 5000, 0.08, 0.12, 0.5, 0.07); break;
       case 'no': T('square', 170, 120, 0.16, 0.13); break;
+      case 'spuk': { const k = [1, 1.12, 0.9, 1.25, 0.8, 1.06][pitch % 6]; T('sine', 380 * k, 720 * k, 0.22, 0.16, x); T('sine', 720 * k, 300 * k, 0.45, 0.14, x, 0.2); break; }
+      case 'boe': N('bandpass', 400, 1900, 0.9, 0.5, x, 0, 1.6); N('bandpass', 1500, 500, 0.8, 0.35, 1 - x, 0.35, 1.6); break;
       case 'fuse': N('highpass', 5000, 7000, 0.12, 0.12, x); break;
       case 'win': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => { T('sawtooth', f, f, i === 5 ? 0.7 : 0.16, 0.1, 0.5, i * 0.14); T('triangle', f / 2, f / 2, i === 5 ? 0.7 : 0.16, 0.18, 0.5, i * 0.14); }); break;
       case 'lose': [392, 370, 349, 330].forEach((f, i) => T('sawtooth', f, f * 0.97, i === 3 ? 0.8 : 0.26, 0.1, 0.5, i * 0.28)); break;

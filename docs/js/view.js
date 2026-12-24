@@ -4,6 +4,7 @@
 
 const FONT = '"Alegreya Sans","Gill Sans","Trebuchet MS",sans-serif';
 const FIRE = ['#fffbe2', '#ffe06a', '#ffab35', '#ee5a2a', '#a53040', '#5a3148', '#43304a'];
+const GEIST = ['#ffffff', '#e2fbf4', '#b4ece0', '#84c6cf', '#6f8fb5', '#5f6f9a'];
 const TREE_H = { laub: 150, birke: 150, busch: 40, tanne: 150, schneetanne: 150, kaktus: 92, palme: 120, pilz: 66, kahl: 130 };
 
 class View {
@@ -45,10 +46,12 @@ class View {
     this.jag = new Float32Array(T.n); for (let i = 0; i < T.n; i++) this.jag[i] = Math.abs(Math.sin(i * 0.23 + noise1(i * 0.04, 3) * 5)) * 5 + noise1(i * 0.15, 8) * 5;
     this._decor(seed, T); this._buried(seed, T); this._backdrop();
     this.parts.length = 0; this.vs.clear(); this.trails.clear(); this.ghosts.clear(); this.holes.clear();
-    this.quakes = []; this.beams = []; this.planes = []; this.portals = []; this.focus = null; this.flash = 0; this.water = WATER; this.shake = 0;
+    this.quakes = []; this.beams = []; this.planes = []; this.portals = []; this.focus = this.regie = null; this.flash = 0; this.water = WATER; this.shake = 0;
     this._fit(); this.cam.s = this.base * 1.08; this.cam.x = W / 2; this.cam.init = true; this._weather();
     this.noise = this.c.createPattern(this._noiseTile(), 'repeat');
   }
+  /* alles Bewegte sofort zur Ruhe bringen: nach dem stillen Vorspulen */
+  ruhe(water) { this.act.fill(0); this.falling = 0; this.water = water; this._killTrees(); this.parts.length = 0; this.paths = null; }
   _noiseTile() {
     return Art.get('noise' + this.biome, () => {
       const k = makeCanvas(256, 256), c = k.getContext('2d'), rng = makeRng(9);
@@ -166,19 +169,19 @@ class View {
   _p(p) { if (this.parts.length > (this.q < 1 ? 420 : 800)) { if (p.k !== 'text' && Math.random() < 0.8) return; this.parts.shift(); } p.t = 0; p.v = p.v ?? ((Math.random() * 3) | 0); this.parts.push(p); return p; }
   text(x, y, s, c = '#fff', size = 22, life = 1.3) { if (!this.plain) this._p({ k: 'text', x, y, vx: rand(-14, 14), vy: -70, s, c, size, life }); }
   _boom(x, y, r, kind) {
-    const B = this.B, k = r / 50, q = this.q < 1 ? 0.6 : 1, frost = kind === 'frost';
+    const B = this.B, k = r / 50, q = this.q < 1 ? 0.6 : 1, spuk = kind === 'spuk', frost = kind === 'frost';
     if (kind === 'sonne') { this.flash = 1; this.focus = null; }
-    this._p({ k: 'glow', x, y, r: r * (kind === 'sonne' ? 5.5 : 3.8), life: 0.4 + k * 0.1, c: frost ? '#8fdcff' : '#ffb14a' });
+    this._p({ k: 'glow', x, y, r: r * (kind === 'sonne' ? 5.5 : 3.8), life: 0.4 + k * 0.1, c: frost ? '#8fdcff' : spuk ? '#8ff0dc' : '#ffb14a' });
     this._p({ k: 'disc', x, y, r: r * 0.95, life: 0.13, c: '#ffffff' });
-    this._p({ k: 'ring', x, y, r0: r * 0.6, r1: r * 2.3, life: 0.45, c: frost ? '#d8f4ff' : '#fff0c8', w: 7 * Math.sqrt(k) });
+    this._p({ k: 'ring', x, y, r0: r * 0.6, r1: r * 2.3, life: 0.45, c: frost ? '#d8f4ff' : spuk ? '#d9fff5' : '#fff0c8', w: 7 * Math.sqrt(k) });
     if (frost) {
       for (let i = 0; i < 34 * q; i++) { const a = rand(TAU), v = rand(60, 330); this._p({ k: 'flake', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, s: rand(4, 10), life: rand(0.8, 1.7), rot: rand(6), vr: rand(-4, 4), drag: 2.2, g: 160 }); }
       for (let i = 0; i < 10 * q; i++) this._p({ k: 'puff', x: x + rand(-r, r) * 0.6, y: y + rand(-r, r) * 0.4, vx: rand(-60, 60), vy: rand(-60, 0), r0: r * 0.2, r1: r * rand(0.4, 0.7), life: rand(0.6, 1.2), cols: ['#f4fcff', '#c9ecfb', '#9fd3ee'], a: 0.8, drag: 2 });
       return;
     }
     const n = Math.min(26, 9 + 6 * k) * q;
-    for (let i = 0; i < n; i++) { const a = rand(TAU), d = rand(r * 0.55), v = rand(30, 150) * Math.sqrt(k); this._p({ k: 'puff', x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 46 * Math.sqrt(k), r0: r * rand(0.22, 0.42), r1: r * rand(0.4, 0.72), life: rand(0.55, 1.35) * (0.8 + k * 0.2), cols: FIRE, drag: 3, up: 60, rot: rand(6), vr: rand(-1.5, 1.5) }); }
-    for (let i = 0; i < 12 * k ** 0.6 * q; i++) { const a = rand(-Math.PI, 0), v = rand(240, 640) * k ** 0.3; this._p({ k: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.3, 0.85), c: pick(['#fff3b0', '#ffc24a', '#ff8a35']) }); }
+    for (let i = 0; i < n; i++) { const a = rand(TAU), d = rand(r * 0.55), v = rand(30, 150) * Math.sqrt(k); this._p({ k: 'puff', x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 46 * Math.sqrt(k), r0: r * rand(0.22, 0.42), r1: r * rand(0.4, 0.72), life: rand(0.55, 1.35) * (0.8 + k * 0.2), cols: spuk ? GEIST : FIRE, drag: 3, up: 60, rot: rand(6), vr: rand(-1.5, 1.5) }); }
+    for (let i = 0; i < 12 * k ** 0.6 * q; i++) { const a = rand(-Math.PI, 0), v = rand(240, 640) * k ** 0.3; this._p({ k: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.3, 0.85), c: pick(spuk ? ['#ffffff', '#b4ece0', '#8ff0dc'] : ['#fff3b0', '#ffc24a', '#ff8a35']) }); }
     const dirt = y > this.terrain.at(clamp(x, 0, this.W)) - r;
     if (dirt) for (let i = 0; i < Math.min(34, 13 * k) * q; i++) { const a = rand(-2.6, -0.54), v = rand(150, 520) * k ** 0.3; this._p({ k: 'clod', x: x + rand(-r, r) * 0.5, y: y + rand(-6, 6), vx: Math.cos(a) * v, vy: Math.sin(a) * v, s: rand(2.5, 9), c: pick([B.soil[0], B.soil[1], B.soil[0], B.turf]), life: rand(1.2, 2.6), rot: rand(6), vr: rand(-9, 9) }); }
     if (kind === 'sonne') for (let i = 0; i < 26; i++) { const u = i / 26; this._p({ k: 'puff', x: x + rand(-26, 26) * (1 + u), y: y - u * 330, vx: rand(-24, 24), vy: -150 - u * 60, r0: 34, r1: u > 0.7 ? rand(90, 150) : rand(46, 72), life: rand(1.8, 3.2), cols: FIRE, drag: 1, delay: u * 0.6, up: 30 }); }
@@ -224,7 +227,7 @@ class View {
         if (this.meIds && this.meIds.includes(id) && n > 4) { this.hurt = Math.min(1, 0.4 + n / 50); this.onHurt && this.onHurt(n); } break;
       }
       case 'die': {
-        const [, id] = ev, v = this._v(id), t = v.last, R = this.roster.get(id); v.dead = true; if (!t) break; A.play('die', { x: px(t.x) });
+        const [, id] = ev, v = this._v(id), t = v.last, R = this.roster.get(id); v.dead = true; v.gt = 0; if (!t) break; if (!v.rx) v.rx = t.x; A.play('die', { x: px(t.x) });
         const main = COLORS[R ? R.color : 0].c; for (let i = 0; i < 20; i++) this._p({ k: 'clod', x: t.x + rand(-26, 26), y: t.y - rand(10, 100), vx: rand(-280, 280), vy: rand(-560, -140), s: rand(6, 15), c: pick(['#e8dcc6', '#cfc3b0', main, main]), life: rand(2, 3.4), rot: rand(6), vr: rand(-9, 9), sq: true });
         for (let i = 0; i < 9; i++) this._p({ k: 'puff', x: t.x + rand(-20, 20), y: t.y - rand(20, 90), vx: rand(-26, 26), vy: rand(-90, -40), r0: 16, r1: rand(36, 62), life: rand(1.2, 2.4), cols: ['#6b5a6a', '#4c3f52', '#3a3044'], drag: 1, up: 30, a: 0.8 }); break;
       }
@@ -247,6 +250,11 @@ class View {
       case 'crate': A.play('crate', {}); break;
       case 'say': { const v = this._v(ev[1]); v.say = EMOTES[ev[2]] || ''; v.sayT = 2.4; A.play('voice', { x: v.last ? px(v.last.x) : 0.5, pitch: ev[1] }); break; }
       case 'flood': A.play('horn', {}); break;
+      case 'spuk': { const v = this._v(ev[1]); v.buh = 1; A.play('spuk', { x: px(ev[2]), pitch: ev[1] }); for (let i = 0; i < 7; i++) this._p({ k: 'puff', x: ev[2] + rand(-16, 16), y: ev[3] + rand(-4, 12), vx: rand(-60, 60), vy: rand(-20, 60), r0: 5, r1: rand(12, 22), life: rand(0.35, 0.7), cols: GEIST, a: 0.7, drag: 3 }); break; }
+      case 'wind': {
+        if (ev[2] === undefined) break; const v = this._v(ev[2]), d = Math.sign(ev[1]) || 1; v.buh = 1; A.play('boe', { x: v.last ? px(v.last.x) : 0.5 }); if (v.last) this.text(v.last.x, v.last.y - 150, d > 0 ? 'Wind →' : '← Wind', '#dffcf5', 25, 1.6);
+        for (let i = 0; i < 26; i++) this._p({ k: 'boe', x: rand(this.vl ?? 0, this.vr ?? this.W), y: rand(this.vt ?? 200, 800), vx: d * rand(620, 1150), vy: 0, life: rand(0.5, 1), delay: rand(0, 0.45) }); break;
+      }
       case 'end': { const w = this._v(ev[1]).last; if (w && ev[1] >= 0) this.focus = { id: ev[1], t: 0 }; this.party = ev[1]; this.partyT = 0; break; }
     }
   }
@@ -265,7 +273,7 @@ class View {
     this._drawTrees(c); for (const h of this.holes.values()) this._drawHole(c, h);
     for (const t of S.towers) this._drawTower(c, t, ui, fd);
     this._drawTerrain(c); this._drawCrates(c, S); this._drawAim(c, S, ui); this._drawShots(c, S, fd); this._drawFx(c, false); this._drawWater(c); this._drawFx(c, true);
-    for (const t of S.towers) this._drawOverTower(c, t, ui); this._drawPlanes(c);
+    for (const t of S.towers) this._drawOverTower(c, t, ui); for (const t of S.towers) if (t.geist && !t.alive) this._drawGeist(c, t, ui, fd); this._drawPlanes(c);
     c.setTransform(d, 0, 0, d, 0, 0); this._drawWeather(c, fd); this._drawLabels(c, S, ui); this._drawScreen(c);
     // bei Dauer-Ruckeln Auflösung senken
     const ms = performance.now() - t0; this.slowFrames = lerp(this.slowFrames, dt > 0.042 || ms > 17 ? 1 : 0, 0.02); if (this.slowFrames > 0.65 && this.dpr > 0.95 && this.t > 4) { this.q -= 0.2; this.slowFrames = 0; this.resize(); }
@@ -275,11 +283,15 @@ class View {
     const cam = this.cam; let gs = this.base, gx, gy; const viewH = this.vh / gs; this.shake = Math.max(0, this.shake - dt * 1.5);
     const bottom = 1016 + (this.inset / gs) * 0.62; gx = this.W / 2; gy = bottom - viewH / 2;
     if (this.vw / gs < this.W - 60) {   // Hochformat: dem eigenen Turm und dem eigenen Schuss folgen
-      const me = S.towers.find(t => ui.meIds.includes(t.id) && t.alive) || S.towers.find(t => t.alive), shot = me && S.shots.find(s => s.o === me.id && s.k !== 'flamme'), look = me && ui.still && this.look != null ? this.look : me ? Math.cos(rad(ui.aim?.[me.id]?.ang ?? me.ang)) : 0; let fx = me ? me.x + look * (this.vw / gs) * 0.3 : this.W / 2; if (shot && !ui.still) fx = shot.x; this.look = look;   // beim Zielen bleibt das Bild beim eigenen Turm und schwenkt nicht mit, sonst liefe es vor dem Finger weg
+      const me = S.towers.find(t => ui.meIds.includes(t.id) && (t.alive || t.geist)) || S.towers.find(t => t.alive), shot = me && me.alive && S.shots.find(s => s.o === me.id && s.k !== 'flamme'), look = me && ui.still && this.look != null ? this.look : me && me.alive ? Math.cos(rad(ui.aim?.[me.id]?.ang ?? me.ang)) : 0; let fx = me ? me.x + look * (this.vw / gs) * 0.3 : this.W / 2; if (shot && !ui.still) fx = shot.x; this.look = look;   // beim Zielen bleibt das Bild beim eigenen Turm und schwenkt nicht mit, sonst liefe es vor dem Finger weg
       const half = this.vw / gs / 2; gx = clamp(fx, half - 30, this.W - half + 30);
     }
     if (this.focus) { this.focus.t += dt; const t = S.towers.find(q => q.id === this.focus.id); if (t) { const k = smooth(sat(this.focus.t / 0.8)) * (this.reduced ? 0.4 : 1); gs = lerp(gs, Math.max(gs * 1.7, 0.62), k); gx = lerp(gx, t.x, k); gy = lerp(gy, t.y - 90, k); } }
-    if (cam.init) { cam.x = gx; cam.y = gy; cam.init = false; } const r = this.focus ? 3 : 3.4; cam.s = damp(cam.s, gs, r, dt); cam.x = damp(cam.x, gx, r, dt); cam.y = damp(cam.y, gy, r, dt);
+    const F = this.regie; if (F) {   // Wiederholung: nah dran, ohne über den Rand der Welt zu schauen
+      gs = Math.max(this.base * 1.25, this.vw / 1000) * F.z; if (this.reduced) gs = this.base * 1.1; const hx = this.vw / gs / 2, hy = this.vh / gs / 2;
+      gx = clamp(F.x, Math.min(this.W / 2, hx - 30), Math.max(this.W / 2, this.W - hx + 30)); gy = Math.min(F.y, 1030 - hy + (F.u || 0) / gs) + ((F.u || 0) - (F.o || 0)) / 2 / gs;   // o, u: Höhe der Kinobalken
+    }
+    if (cam.init) { if (F) cam.s = gs; cam.x = gx; cam.y = gy; cam.init = false; } const r = F ? 5 : this.focus ? 3 : 3.4; cam.s = damp(cam.s, gs, r, dt); cam.x = damp(cam.x, gx, r, dt); cam.y = damp(cam.y, gy, r, dt);
   }
   toScreen(x, y) { return [this.ox + x * this.cam.s, this.oy + y * this.cam.s]; }
 
@@ -374,6 +386,19 @@ class View {
     if (stage === 2 && Math.random() < dt * 5) this._p({ k: 'puff', x: t.x + rand(-14, 14), y: t.y - 88 - v.lift, vx: rand(-8, 8), vy: -46, r0: 5, r1: rand(14, 24), life: rand(0.8, 1.6), cols: ['#5a4a5a', '#463a4c'], drag: 0.6, a: 0.6 });
     if (walking && Math.random() < dt * 9) this._p({ k: 'puff', x: t.x - (t.x - px > 0 ? 1 : -1) * 16, y: t.y - 96 - v.lift, vx: 0, vy: -60, r0: 4, r1: rand(10, 18), life: 0.7, cols: ['#ffffff', '#e8e6ea'], drag: 1, a: 0.8 });
   }
+  /* Wer raus ist: der Turm als Gespenst, mit Zinnen und in seiner Farbe */
+  _drawGeist(c, t, ui, dt) {
+    const R = this.roster.get(t.id) || { color: 0 }, v = this._v(t.id), col = COLORS[R.color].c, mine = ui.meIds.includes(t.id), T = this.ft + t.id * 2;
+    v.gt = (v.gt || 0) + dt; v.sayT = Math.max(0, v.sayT - dt); v.buh = Math.max(0, (v.buh || 0) - dt * 1.6); v.neig = damp(v.neig || 0, clamp((t.vx || 0) / 270, -1, 1), 7, dt); v.blink -= dt; if (v.blink < 0) v.blink = rand(1.5, 5); const auf = sat(v.gt / 0.8), n = v.neig, w = i => Math.sin(T * 5 + i * 1.9) * 3.2;
+    if (mine && !ui.plain && t.cool <= 0.05 && this.S.phase === 'battle') { const u = 1 / this.cam.s; let k = 0; c.fillStyle = 'rgba(223,252,245,.85)'; tracePath(t.x, t.y + 14, (t.vx || 0) * 0.8, 50, this.wind || 0, 0.02, 2.4, (x, y) => { if (y > this.terrain.at(clamp(x, 0, this.W))) return true; if (++k % 5 === 0) { c.beginPath(); c.arc(x, y, 1.9 * u, 0, TAU); c.fill(); } return false; }); }
+    c.save(); c.translate(t.x, t.y + Math.sin(T * 2.4) * 5); c.rotate(n * 0.2); const g = easeBack(auf); c.scale(g, g); c.globalAlpha = 0.5 * auf; c.globalCompositeOperation = 'lighter'; c.drawImage(Art.glow('#8fe6d8'), -70, -110, 140, 140); c.globalCompositeOperation = 'source-over';
+    if (t.cool <= 0.05) { c.globalAlpha = auf; c.save(); c.translate(-n * 5, 13); Art.thing(c, 'spuk', this.t); c.restore(); }
+    c.globalAlpha = auf * (mine ? 0.95 : 0.82); const f = c.createLinearGradient(0, -80, 0, 4); f.addColorStop(0, '#fbfffd'); f.addColorStop(0.55, mix(col, '#ffffff', 0.62)); f.addColorStop(1, rgba(mix(col, '#ffffff', 0.4), 0.3)); c.fillStyle = f; const s = -n * 12;
+    c.beginPath(); c.moveTo(-23, -58); c.lineTo(-24, -80); c.lineTo(-12.5, -80); c.lineTo(-12.5, -72); c.lineTo(-6, -72); c.lineTo(-6, -80); c.lineTo(6, -80); c.lineTo(6, -72); c.lineTo(12.5, -72); c.lineTo(12.5, -80); c.lineTo(24, -80); c.lineTo(23, -58); c.quadraticCurveTo(27, -28, 30 + s, -2 + w(0));
+    for (let i = 0; i < 3; i++) { const x = 30 - i * 20; c.quadraticCurveTo(x - 5 + s, 8 + w(i), x - 10 + s, -5 + w(i + 1)); c.quadraticCurveTo(x - 15 + s, -13 + w(i), x - 20 + s, -2 + w(i + 2)); } c.quadraticCurveTo(-27, -28, -23, -58); c.closePath(); c.fill(); c.lineWidth = 2; c.lineJoin = 'round'; c.strokeStyle = rgba(mix(col, INK, 0.62), 0.75); c.stroke();
+    c.translate(0, -8); Art.face(c, { look: n, lookY: v.buh > 0.2 ? 0.8 : 0.35, lid: v.blink < 0.11 ? 1 : 0, brow: -0.6, scared: 0, night: 0 }, col); c.fillStyle = c.strokeStyle = '#3a2a40'; c.beginPath(); if (v.buh > 0.15) { c.ellipse(0, -19, 4 + v.buh * 2, 2 + v.buh * 6, 0, 0, TAU); c.fill(); } else { c.lineWidth = 2.6; c.lineCap = 'round'; c.arc(0, -26, 8, 0.45, Math.PI - 0.45); c.stroke(); } c.restore(); c.globalAlpha = 1;
+    if (Math.random() < dt * 7) this._p({ k: 'puff', x: t.x + rand(-18, 18), y: t.y - rand(0, 14), vx: -(t.vx || 0) * 0.1, vy: rand(8, 26), r0: 5, r1: 1, life: rand(0.5, 1), cols: ['#ffffff', mix(col, '#ffffff', 0.7)], a: 0.5, drag: 1 });
+  }
   /* zwei Stahlbeine mit Stiefeln; die Füße bleiben am Boden kleben und treten nach */
   _legs(c, t, v, walking, dt, col) {
     const B = this.B, dir = v.fdir || 1; if (!v.feet || Math.abs(v.feet[0].x - t.x) > 90 || Math.abs(v.feet[1].x - t.x) > 90) v.feet = [-1, 1].map(s => ({ x: t.x + s * 22, y: 0, k: 1, fx: 0 }));
@@ -454,12 +479,13 @@ class View {
   _drawFx(c, front) {
     if (front) for (const b of this.beams) { const k = 1 - b.t / 0.6; c.globalCompositeOperation = 'lighter'; for (const [w, col, a] of [[70, '#18b8c8', 0.25], [30, '#5af0e8', 0.5], [11, '#ffffff', 1]]) { c.strokeStyle = rgba(col, a * k); c.lineWidth = w * k; c.lineCap = 'round'; c.beginPath(); c.moveTo(b.x0, b.y0); c.lineTo(b.x1, b.y1); c.stroke(); } c.globalCompositeOperation = 'source-over'; }
     for (const p of this.parts) {
-      if (p.delay > 0) continue; const isF = p.k === 'glow' || p.k === 'spark' || p.k === 'ring' || p.k === 'text' || p.k === 'star' || p.k === 'conf' || p.k === 'drop' || p.k === 'portal' || p.k === 'disc' || p.k === 'flare'; if (isF !== front) continue; const u = p.t / p.life;
+      if (p.delay > 0) continue; const isF = p.k === 'glow' || p.k === 'spark' || p.k === 'ring' || p.k === 'text' || p.k === 'star' || p.k === 'conf' || p.k === 'drop' || p.k === 'portal' || p.k === 'disc' || p.k === 'flare' || p.k === 'boe'; if (isF !== front) continue; const u = p.t / p.life;
       switch (p.k) {
         case 'puff': { const r = lerp(p.r0, p.r1, easeOut(u)), col = p.cols[Math.min(p.cols.length - 1, (u * p.cols.length) | 0)], a = (p.a ?? 1) * (u > 0.6 ? (1 - u) / 0.4 : 1), s = r * 2.6 * (p.cols === FIRE && u > 0.7 ? 1 - (u - 0.7) * 0.9 : 1); c.globalAlpha = a; c.save(); c.translate(p.x, p.y); if (p.rot) c.rotate(Math.sin(p.rot) * 0.4); c.drawImage(Art.puff(col, p.v), -s / 2, -s / 2, s, s); c.restore(); c.globalAlpha = 1; break; }
         case 'glow': c.globalCompositeOperation = 'lighter'; c.globalAlpha = (1 - u) * 0.9; c.drawImage(Art.glow(p.c), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; break;
         case 'disc': c.fillStyle = p.c; c.globalAlpha = 1 - u * u; c.beginPath(); c.arc(p.x, p.y, p.r * (0.55 + 0.45 * easeOut(u)), 0, TAU); c.fill(); c.globalAlpha = 1; break;
         case 'spark': c.strokeStyle = p.c; c.globalAlpha = 1 - u; c.lineWidth = 2.6; c.lineCap = 'round'; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045); c.stroke(); c.globalAlpha = 1; break;
+        case 'boe': { const l = p.vx * 0.13; c.strokeStyle = '#ffffff'; c.globalAlpha = Math.sin(u * Math.PI) * 0.6; c.lineWidth = 2.2 / this.cam.s ** 0.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(p.x - l, p.y); c.quadraticCurveTo(p.x - l * 0.5, p.y - 7, p.x, p.y); c.stroke(); c.globalAlpha = 1; break; }
         case 'ring': c.strokeStyle = p.c; c.globalAlpha = (1 - u) * 0.85; c.lineWidth = p.w * (1 - u) + 0.6; c.beginPath(); { const r = lerp(p.r0, p.r1, easeOut(u)); c.ellipse(p.x, p.y, r, p.flat ? r * 0.22 : r, 0, 0, TAU); } c.stroke(); c.globalAlpha = 1; break;
         case 'clod': c.save(); c.translate(p.x, p.y - p.s * 0.4); c.rotate(p.rot); c.globalAlpha = u > 0.8 ? (1 - u) * 5 : 1; c.fillStyle = p.c; c.beginPath(); if (p.sq) c.rect(-p.s / 2, -p.s * 0.38, p.s, p.s * 0.76); else { c.moveTo(-p.s * 0.6, -p.s * 0.2); c.lineTo(-p.s * 0.1, -p.s * 0.6); c.lineTo(p.s * 0.6, -p.s * 0.25); c.lineTo(p.s * 0.45, p.s * 0.45); c.lineTo(-p.s * 0.4, p.s * 0.5); } c.fill(); c.fillStyle = 'rgba(30,10,40,.28)'; c.fillRect(-p.s * 0.1, 0, p.s * 0.6, p.s * 0.4); c.globalAlpha = 1; c.restore(); break;
         case 'relic': c.globalAlpha = u > 0.8 ? (1 - u) * 5 : 1; this._relic(c, p.type, p.x, p.y - 14, 15, p.rot * 1.0, 0); c.globalAlpha = 1; break;
@@ -491,10 +517,11 @@ class View {
   _drawLabels(c, S, ui) {
     if (ui.plain) return; const s = this.cam.s; c.textAlign = 'center'; c.lineJoin = 'round';
     for (const t of S.towers) {
-      if (!t.alive) continue; const v = this._v(t.id), R = this.roster.get(t.id); if (!R) continue; const mine = ui.meIds.includes(t.id), [x, y0] = this.toScreen(t.x, t.y), top = y0 - (([104, 152, 142, 132, 108, 108][R.design] + 16) + v.lift) * s, w = clamp(66 * s, 40, 78), h = clamp(9 * s, 5, 9), y = Math.max(top - h, 34);
+      const geist = !t.alive; if (geist && !t.geist) continue; const v = this._v(t.id), R = this.roster.get(t.id); if (!R) continue; const mine = ui.meIds.includes(t.id), [x, y0] = this.toScreen(t.x, t.y), top = y0 - (geist ? 92 : [104, 152, 142, 132, 108, 108][R.design] + 16 + v.lift) * s, w = clamp(66 * s, 40, 78), h = clamp(9 * s, 5, 9), y = Math.max(top - h, 34);
+      if (geist && (x < 4 || x > this.vw - 4)) continue;
       if (x < 4 || x > this.vw - 4) { const e = x < 4; c.fillStyle = COLORS[R.color].c; c.strokeStyle = INK; c.lineWidth = 2; const ey = clamp(y0 - 40, 90, this.vh - 150), ex = e ? 8 : this.vw - 8, d = e ? 1 : -1; c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex + d * 14, ey - 10); c.lineTo(ex + d * 14, ey + 10); c.closePath(); c.fill(); c.stroke(); continue; }
-      c.fillStyle = rgba(INK, 0.82); c.beginPath(); c.roundRect(x - w / 2 - 2, y - 2, w + 4, h + 4, (h + 4) / 2); c.fill(); const k = sat(v.hp / t.maxHp), k2 = sat(t.hp / t.maxHp); c.fillStyle = '#fff1d6'; c.beginPath(); c.roundRect(x - w / 2, y, Math.max(h, w * k), h, h / 2); c.fill(); c.fillStyle = k2 > 0.34 ? COLORS[R.color].c : Math.sin(this.t * 10) > 0 ? '#ff5a43' : '#ffb03a'; c.beginPath(); c.roundRect(x - w / 2, y, Math.max(h, w * k2), h, h / 2); c.fill();
-      c.fillStyle = rgba(INK, 0.55); for (let q = 100; q < t.maxHp; q += 100) c.fillRect(x - w / 2 + (w * q) / t.maxHp - 0.6, y, 1.2, h);   // Kerbe je 100 Lebenspunkte
+      if (!geist) { c.fillStyle = rgba(INK, 0.82); c.beginPath(); c.roundRect(x - w / 2 - 2, y - 2, w + 4, h + 4, (h + 4) / 2); c.fill(); const k = sat(v.hp / t.maxHp), k2 = sat(t.hp / t.maxHp); c.fillStyle = '#fff1d6'; c.beginPath(); c.roundRect(x - w / 2, y, Math.max(h, w * k), h, h / 2); c.fill(); c.fillStyle = k2 > 0.34 ? COLORS[R.color].c : Math.sin(this.t * 10) > 0 ? '#ff5a43' : '#ffb03a'; c.beginPath(); c.roundRect(x - w / 2, y, Math.max(h, w * k2), h, h / 2); c.fill();
+      c.fillStyle = rgba(INK, 0.55); for (let q = 100; q < t.maxHp; q += 100) c.fillRect(x - w / 2 + (w * q) / t.maxHp - 0.6, y, 1.2, h); }   // Kerbe je 100 Lebenspunkte
       const fs = clamp(15 * s + 5, 11, 15); c.font = `${mine ? 800 : 700} ${fs}px ${FONT}`; c.lineWidth = 3.4; c.strokeStyle = rgba(INK, 0.75); c.strokeText(R.name, x, y - 6); c.fillStyle = mine ? '#ffe9a8' : '#ffffff'; c.fillText(R.name, x, y - 6);
       if (mine) { const b = Math.sin(this.t * 4) * 2.5, yy = y - 11 - fs; c.fillStyle = COLORS[R.color].c; c.strokeStyle = '#fff6e0'; c.lineWidth = 1.8; c.beginPath(); c.moveTo(x - 7, yy - 9 + b); c.lineTo(x + 7, yy - 9 + b); c.lineTo(x, yy + b); c.closePath(); c.fill(); c.stroke(); }
       if (v.sayT > 0) { const a = Math.min(1, v.sayT * 4, (2.4 - v.sayT) * 8), f = clamp(16 * s + 6, 13, 18); c.font = `800 ${f}px ${FONT}`; const tw = c.measureText(v.say).width + 20, bx = clamp(x, tw / 2 + 6, this.vw - tw / 2 - 6), by = Math.max(54, y - fs - 34); c.save(); c.translate(bx, by); c.scale(a, a); c.fillStyle = '#fffaf0'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.roundRect(-tw / 2, -f, tw, f * 1.75, 9); c.fill(); c.stroke(); c.beginPath(); c.moveTo(-6, f * 0.74); c.lineTo(clamp(x - bx, -tw / 3, tw / 3), f * 1.35); c.lineTo(7, f * 0.74); c.fill(); c.fillStyle = INK; c.fillText(v.say, 0, f * 0.24); c.restore(); }

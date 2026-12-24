@@ -7,7 +7,7 @@
    Jeder schickt nur seinen aktuellen Stand; was ankommen MUSS, bleibt so lange darin,
    bis es quittiert ist. Verlorene Pakete schaden deshalb nicht. */
 
-const PROTO = 3;
+const PROTO = 4;
 const CODE_CHARS = 'BCDFGHJKLMNPRSTVWXZ';
 const newCode = () => Array.from({ length: 4 }, () => CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]).join('');
 const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
@@ -101,8 +101,9 @@ class HostNet {
   _sync() {
     const m = this.m;
     const s = { c: m._cfg(), r: m.rosterRows(), p: m.phase, pe: m.cfg.multi ? Math.round(Math.max(0, Math.min(m.timer, 999)) * 1000) : 0, n: m.round };
-    if (m.phase === 'battle') { s.ro = m.roundEv; s.h = m.sim.terrain.pack(); s.live = m.sim.live && !m.sim.over ? 1 : 0; s.x = m.sim.towers.filter(t => !t.alive).map(t => [t.id, Math.round(t.x)]); }
-    if (m.phase === 'final') s.f = m.ranking().map(p => [p.id, p.stars, p.wins, p.kills, p.dmg]);
+    if (m.phase === 'battle') { s.ro = m.roundEv; s.h = m.sim.terrain.pack(); s.live = m.sim.live && !m.sim.over ? 1 : 0; s.x = m.sim.towers.filter(t => !t.alive).map(t => [t.id, t.rx]); s.fl = Math.round(Math.max(0, m.sim.floodAt - m.sim.t)); }
+    if (m.phase === 'schuss') s.b = m.best;
+    if (m.phase === 'final') { s.f = m.rang(); s.fp = m.preise(); }
     this.event(['sync', s]);
     // Vorräte getrennt hinterher: volle Lager plus Gelände passen nicht in ein Raum-Paket
     for (const P of this.peers.values()) { const p = P.ack === -1 && m.player(P.pid); if (p) this.event(['inv', p.id, p.money, { ...p.inv }, { ...p.equip }]); }
@@ -126,15 +127,15 @@ class HostNet {
     if (m.phase === 'lobby' || m.phase === 'shop') { if (m.players.length >= 6) { const b = m.players.findLastIndex(p => p.ai >= 0); if (b < 0) return; m.players.splice(b, 1); } const p = m.addPlayer({ uid: P.uid, name: g.n, color: g.c, design: g.d, peer }); if (p) { P.pid = p.id; if (m.phase === 'shop') { p.money = Math.max(...m.players.map(q => q.money), 600); m._inv(p); } else m.fillBots(); } return; }
     if (m.phase === 'battle') {            // mitten in der Schlacht: Computerturm übernehmen
       const p = m.players.find(q => q.ai >= 0 && m.sim.tower(q.id)?.alive) || m.players.find(q => q.ai >= 0); if (!p) return;
-      p.ai = -1; p.bot = null; p.uid = P.uid; p.peer = peer; p.name = m._free(String(g.n || 'Turm').slice(0, 14), p); P.pid = p.id; m._roster(); m._inv(p);
+      p.ai = -1; p.bot = null; p.uid = P.uid; p.peer = peer; p.name = m._free(String(g.n || 'Turm').slice(0, 14), p); P.pid = p.id; m._roster(); m._inv(p); m.spuke(p);
     }
   }
   _leave(peer) { const P = this.peers.get(peer); if (!P) return; this.peers.delete(peer); if (P.pid >= 0 && ![...this.peers.values()].some(o => o.pid === P.pid)) this.m.setConn(P.pid, false); }
 
   snapshot() {
     const s = this.m.sim; if (this.m.phase !== 'battle' || !s) return null; const I = Math.round;
-    return [I(s.wind * 10), I(s.water * 10), I(this.m.scale * 100),
-      s.towers.map(t => [t.id, I(t.x * 10), I(t.y * 10), I(t.ang * 10), I(t.pow), Math.ceil(t.hp), t.maxHp, I(t.shield), I(t.cool * 100), I(t.coolMax * 100), (t.alive && 1) | (t.air && 2) | (t.jump && 4) | (t.legs && 8) | (t.scope && 16) | (t.chute && 32) | (t.walking && 64) | (t.frozen > 0 && 128), I(t.steam), I(t.vx)]),
+    return [I(s.wind * 10), I(s.water * 10), I(this.m.tempo * 100),
+      s.towers.map(t => [t.id, I(t.x * 10), I(t.y * 10), I(t.ang * 10), I(t.pow), Math.ceil(t.hp), t.maxHp, I(t.shield), I(t.cool * 100), I(t.coolMax * 100), (t.alive && 1) | (t.air && 2) | (t.jump && 4) | (t.legs && 8) | (t.scope && 16) | (t.chute && 32) | (t.walking && 64) | (t.frozen > 0 && 128) | (t.geist && 256), I(t.steam), I(t.vx)]),
       s.shots.map(q => [q.id, KINDS.indexOf(q.k), q.o, I(q.x), I(q.y), I(q.vx), I(q.vy)]), s.crates.map(k => [k.id, I(k.x), I(k.y), k.air ? 1 : 0])];
   }
   tick(dt) {
@@ -206,7 +207,7 @@ class ClientNet {
   state() {
     const rt = this.renderTime(), S = this.snaps; if (!S.length) return null; while (S.length > 2 && S[1].t <= rt) S.shift();
     const a = S[0], b = S[1] || a, u = b === a ? 0 : clamp((rt - a.t) / (b.t - a.t), 0, 1.25), A = a.s, B = b.s, over = clamp((rt - b.t) / 1000, 0, 0.15);
-    const towers = B[3].map(r => { const p = A[3].find(q => q[0] === r[0]) || r, far = Math.abs(p[1] - r[1]) > 900, k = far ? 1 : Math.min(u, 1), f = r[10]; return { id: r[0], x: lerp(p[1], r[1], k) / 10, y: lerp(p[2], r[2], k) / 10, ang: lerp(p[3], r[3], k) / 10, pow: lerp(p[4], r[4], k), hp: u < 0.99 && r[5] < p[5] ? p[5] : r[5], maxHp: r[6], shield: r[7], cool: Math.max(0, lerp(p[8] < r[8] - 5 ? r[8] : p[8], r[8], k) / 100), coolMax: r[9] / 100 || 1, alive: u < 0.99 ? !!(p[10] & 1) : !!(f & 1), air: !!(f & 2), jump: !!(f & 4), legs: !!(f & 8), scope: !!(f & 16), chute: !!(f & 32), walking: !!(f & 64), frozen: f & 128 ? 1 : 0, steam: r[11], vx: r[12] }; });
+    const towers = B[3].map(r => { const p = A[3].find(q => q[0] === r[0]) || r, far = Math.abs(p[1] - r[1]) > 900, k = far ? 1 : Math.min(u, 1), f = r[10]; return { id: r[0], x: lerp(p[1], r[1], k) / 10, y: lerp(p[2], r[2], k) / 10, ang: lerp(p[3], r[3], k) / 10, pow: lerp(p[4], r[4], k), hp: u < 0.99 && r[5] < p[5] ? p[5] : r[5], maxHp: r[6], shield: r[7], cool: Math.max(0, lerp(p[8] < r[8] - 5 ? r[8] : p[8], r[8], k) / 100), coolMax: r[9] / 100 || 1, alive: u < 0.99 ? !!(p[10] & 1) : !!(f & 1), geist: !!(f & 256), air: !!(f & 2), jump: !!(f & 4), legs: !!(f & 8), scope: !!(f & 16), chute: !!(f & 32), walking: !!(f & 64), frozen: f & 128 ? 1 : 0, steam: r[11], vx: r[12] }; });
     const shots = [], later = new Map(B[4].map(r => [r[0], r]));
     for (const r of A[4]) { const n = later.get(r[0]); if (n) { shots.push({ id: r[0], k: KINDS[r[1]], o: r[2], x: lerp(r[3], n[3], u), y: lerp(r[4], n[4], u), vx: n[5], vy: n[6] }); later.delete(r[0]); } else { const d = Math.max(0, rt - a.t) / 1000; if (d < 0.06) shots.push({ id: r[0], k: KINDS[r[1]], o: r[2], x: r[3] + r[5] * d, y: r[4] + r[6] * d, vx: r[5], vy: r[6] }); } }
     if (b !== a) for (const r of later.values()) if (u > 0.5) { const d = (rt - b.t) / 1000; shots.push({ id: r[0], k: KINDS[r[1]], o: r[2], x: r[3] + r[5] * d, y: r[4] + r[6] * d, vx: r[5], vy: r[6] }); }

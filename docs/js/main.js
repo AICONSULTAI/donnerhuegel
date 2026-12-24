@@ -6,7 +6,7 @@ class HostSource {
   attach(link) { this.net = new HostNet(link, this.match); }
   update(dt) { for (let i = 0; i < this.speed; i++) this.match.tick(dt); this.net && this.net.tick(dt); }
   take() { const q = this.q; this.q = []; return q; }
-  state() { const s = this.match.sim; return s && { towers: s.towers, shots: s.shots, crates: s.crates, wind: s.wind, water: s.water, ts: this.match.paused ? 0 : this.match.scale * this.speed, phase: this.match.phase }; }
+  state() { const s = this.match.sim; return s && { towers: s.towers, shots: s.shots, crates: s.crates, wind: s.wind, water: s.water, ts: this.match.paused ? 0 : this.match.tempo * this.speed, phase: this.match.phase }; }
   input(pid, i) { this.match.input(pid, i); }
   cmd(pid, ...a) { this.match.cmd(pid, ...a); }
   close() { this.net && this.net.close(); }
@@ -29,7 +29,7 @@ const HUMAN_NAMES = ['Burgfried', 'Pulverfass', 'Zündschnur', 'Kanonenfutter', 
 
 class App {
   constructor() {
-    this.audio = new Sound(); this.view = new View($('#buehne'), this.audio); this.model = new Model();
+    this.audio = new Sound(); this.view = new View($('#buehne'), this.audio); this.model = new Model(); this.film = new Film();
     this.me = { name: pick(HUMAN_NAMES), color: (Math.random() * COLORS.length) | 0, design: (Math.random() * DESIGNS.length) | 0, ...Store.get('ich', {}) };
     this.opts = { cpu: 3, level: 0, hp: LEBEN0, rounds: 5, biome: 'zufall', ...Store.get('opts', {}) }; this.opts.raum = { cpu: 1, level: 1, hp: LEBEN0, rounds: 5, biome: 'zufall', ...this.opts.raum };
     this.me.uid = this._uid(); this.uids = [this.me.uid]; this.seats = []; this.dead = new Set(); this.keys = new Set(); this.zielT = 0; this.wahl = { tempo: 1, links: false, vib: true, ...Store.get('wahl', {}) }; this.watch = false; this.code = ''; this.shareUrl = ''; this.shareHint = '';
@@ -64,7 +64,7 @@ class App {
   /* ----------------------------------------------- Spiel beginnen --- */
   demo() { const m = new Match({ cpu: 4, level: 1, attract: true, biome: pick(['wiese', 'abend', 'duene', 'frost']) }); this.bg = new HostSource(m); m.start(); }
   _begin(src, multi, isHost, uids) {
-    this.src?.close(); this.src = src; this.multi = multi; this.isHost = isHost; this.uids = uids; this.model = new Model(); this.seats = []; this.dead.clear(); this.phase = ''; this.audio.unlock();
+    this.src?.close(); this.src = src; this.multi = multi; this.isHost = isHost; this.uids = uids; this.model = new Model(); this.film = new Film(); this.view.regie = null; this.seats = []; this.dead.clear(); this.phase = ''; this.audio.unlock();
     if (TOUCH && !inArtifact() && !document.fullscreenElement) this.fullscreen(); this.awake();
   }
   startSolo() {
@@ -87,7 +87,7 @@ class App {
   setWahl(k, v) { this.wahl[k] = v; Store.set('wahl', this.wahl); this.resize(); }
   /* alles loslassen, ohne zu schießen */
   letGo() { this.keys.clear(); for (const s of this.seats) { this.release(s, true); s.walk = 0; } }
-  home() { this.ui.close(); this.src?.close(); this.src = null; this.multi = false; this.isHost = false; this.phase = ''; this.seats = []; this.watch = false; this.code = ''; this.model = new Model(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); this.demo(); this.ui.show('titel'); this.resize(); }
+  home() { this.ui.close(); this.src?.close(); this.src = null; this.multi = false; this.isHost = false; this.phase = ''; this.seats = []; this.watch = false; this.code = ''; this.model = new Model(); this.film = new Film(); this.view.regie = null; if (location.hash) history.replaceState(null, '', location.pathname + location.search); this.demo(); this.ui.show('titel'); this.resize(); }
 
   /* ----------------------------------------------------- Mit Freunden --- */
   async openRoom() {
@@ -125,7 +125,7 @@ class App {
   /* ----------------------------------------------------- Plätze --- */
   _seats() {
     if (this.watch) { this.seats = []; return; }
-    this.seats = this.uids.map((u, i) => { const p = this.model.players.find(q => q.uid === u); if (!p) return null; const old = this.seats.find(s => s.pid === p.id); return old || { pid: p.id, i, ang: 60, pow: 55, c: 0, mark: 0.3, weapon: 'kugel', walk: 0, move: 0, held: false, down: 0, shot: null, lock: 0, init: true, shots: 0, aimed: 0, picks: 0, hold: 0 }; }).filter(Boolean);
+    this.seats = this.uids.map((u, i) => { const p = this.model.players.find(q => q.uid === u); if (!p) return null; const old = this.seats.find(s => s.pid === p.id); return old || { pid: p.id, i, ang: 60, pow: 55, c: 0, mark: 0.3, weapon: 'kugel', walk: 0, move: 0, held: false, down: 0, shot: null, lock: 0, init: true, shots: 0, aimed: 0, picks: 0, hold: 0, ziel: null, halt: false, wurf: 0, spuke: 0 }; }).filter(Boolean);
   }
   arms(s) { const inv = this.model.invs[s.pid]; return FIREABLE.filter(id => id === 'kugel' || inv?.inv[id] > 0); }
   choose(s, id, swiped) { if (!s || s.weapon === id) return; s.weapon = id; s.picks++; this.audio.play('pick'); this.buzz(8); this.ui.pickArm(s, swiped); if (!this.ui.duo) this.ui.armInfo(id, 2600); }
@@ -133,18 +133,19 @@ class App {
   use(s, id) { if (s && this.model.invs[s.pid]?.inv[id] > 0) this.src.cmd(s.pid, 'use', id); }
   say(i) { if (this.seats[0]) this.src.cmd(this.seats[0].pid, 'say', i); }
   /* Feuer drücken lädt, loslassen schießt. Laden geht auch, während die Kanone noch nachlädt: der Schuss wartet dann. */
-  press(s, t = performance.now()) { if (!s || s.held || this.dead.has(s.pid)) return; s.held = true; s.full = false; s.down = t; s.c = 0; s.shot = null; }
+  press(s, t = performance.now()) { if (!s) return; if (this.dead.has(s.pid)) { s.halt = true; s.wurf = performance.now() + 1500; return; } if (s.held) return; s.held = true; s.full = false; s.down = t; s.c = 0; s.shot = null; }
   release(s, cancel, t = performance.now()) {   // t: Zeitpunkt des Fingers, nicht der Verarbeitung, sonst zählt ein Tipp auf langsamen Handys als Halten
-    if (!s?.held) return; s.held = false; this.audio.laden(null); if (cancel) { s.c = s.mark; s.pow = kraft(s.mark); return; }
+    if (s) s.halt = false; if (!s?.held) return; s.held = false; this.audio.laden(null); if (cancel) { s.c = s.mark; s.pow = kraft(s.mark); return; }
     if (t - s.down < 140) { s.c = s.mark; s.pow = kraft(s.mark); this.ui.toast('Gedrückt halten lädt die Kraft, loslassen schießt.', 1900); return; }
     this.shoot(s, s.pow);
   }
   shoot(s, pow) { s.pow = pow; s.shot = { pow, until: performance.now() + 7000 }; }
   _seatFrame(s, S, dt, now) {
-    const t = S.towers.find(q => q.id === s.pid); if (!t) return; if (s.init) { s.init = false; s.ang = t.ang; s.pow = t.pow; s.mark = s.c = ladung(t.pow); s.walk = 0; s.shot = null; this.release(s, true); if (!this.arms(s).includes(s.weapon)) s.weapon = 'kugel'; }
+    const t = S.towers.find(q => q.id === s.pid); if (!t) return; if (s.init) { s.init = false; s.ziel = null; s.wurf = s.spuke = 0; s.ang = t.ang; s.pow = t.pow; s.mark = s.c = ladung(t.pow); s.walk = 0; s.shot = null; this.release(s, true); if (!this.arms(s).includes(s.weapon)) s.weapon = 'kugel'; }
     const map = Keys.map[this.uids.length > 1 ? (s.i ? 'duoB' : 'duoA') : 'solo'], k = n => map[n].some(c => this.keys.has(c)), dx = k('left') - k('right'), fine = k('fine');
     if (dx) { s.hold += dt; const v = fine ? 5 : clamp(14 + s.hold * 85, 14, 105); s.ang = clamp(s.ang + dx * v * dt, -30, 210); s.aimed += 60 * dt; s.show = now + 700; } else s.hold = 0;
-    s.move = t.legs ? clamp(s.walk + k('walkR') - k('walkL'), -1, 1) : 0; if (!t.alive) { this.release(s, true); s.shot = null; return; } if (!this.model.live) { s.c = 0; s.down = now; return; }
+    if (!t.alive) { this._spukFrame(s, t, now, clamp(s.walk + Math.max(k('walkR'), k('right')) - Math.max(k('walkL'), k('left')), -1, 1)); return; }
+    s.move = t.legs ? clamp(s.walk + k('walkR') - k('walkL'), -1, 1) : 0; if (!this.model.live) { s.c = 0; s.down = now; return; }
     if (s.held) { s.c = Math.min(1, s.c + (dt / LADEZEIT[this.wahl.tempo]) * (fine ? 0.35 : 1)); s.pow = kraft(s.c); if (s.c >= 1 && !s.full) { s.full = true; this.buzz(25); } this.audio.laden(s.c); }
     this.src.input(s.pid, { ang: s.ang, pow: s.pow, weapon: s.weapon, move: s.move });
     if (t.cool > 0.05) s.lock = 0;
@@ -152,13 +153,23 @@ class App {
     if (s.shot && t.cool <= 0 && !t.frozen && now > s.lock) { const { pow } = s.shot; s.shot = null; s.mark = ladung(pow); s.lock = now + 900; s.shots++; this.audio.play('fuse'); this.buzz(18); this.src.cmd(s.pid, 'fire', s.weapon, Math.round(s.ang * 10) / 10, Math.round(pow * 10) / 10); }
   }
 
+  /* Als Geist: Tasten und Pfeile schieben, sonst schwebt er dorthin, wo Maus oder Finger zuletzt waren. Feuer halten wirft weiter. */
+  _spukFrame(s, t, now, dir) {
+    if (s.held) this.release(s, true); s.shot = null; if (!t.geist || !this.model.live) { s.move = 0; return; }
+    if (dir) s.ziel = null; const d = s.ziel === null ? 0 : s.ziel - t.x; s.move = Math.round((dir || (Math.abs(d) < 7 ? 0 : clamp(d / 95, -1, 1))) * 50) / 50;
+    this.src.input(s.pid, { ang: s.ang, pow: s.pow, weapon: s.weapon, move: s.move });
+    if ((s.halt || now < s.wurf) && t.cool <= 0 && now > s.lock) { s.wurf = 0; s.lock = now + 700; s.spuke++; this.buzz(12); this.src.cmd(s.pid, 'fire', 'kugel', 0, 0); }
+  }
+  geist(s = this.seats[0]) { const t = s && this.towers?.find(q => q.id === s.pid); return t && !t.alive && t.geist && this.model.live ? t : null; }
+  drehWind(s) { const t = this.geist(s); if (t && t.steam >= 99.5) this.src.cmd(s.pid, 'use', 'wind'); }
+
   /* ----------------------------------------------------- Eingaben --- */
   _input() {
     const cv = $('#buehne'); let id = null, sx = 0, sy = 0, far = false, wheel = 0, wheelT = 0; const duo = () => this.uids.length > 1, mouse = e => e.pointerType === 'mouse', busy = () => this.phase !== 'battle' || this.ui.blocked;
     cv.addEventListener('pointerdown', e => {
       this.audio.unlock(); $('#rufe').hidden = true; if (busy()) return; const s = this.seats[0]; if (!s) return;
-      if (this.seats.every(q => this.dead.has(q.pid))) { this.skip(); return; } if (duo() || id !== null || e.button) return;
-      id = e.pointerId; cv.setPointerCapture(id); sx = e.clientX; sy = e.clientY; far = false; if (mouse(e)) { this.aimAt(s, sx, sy); this.press(s, e.timeStamp); }
+      if (duo() || id !== null || e.button) return;
+      id = e.pointerId; cv.setPointerCapture(id); sx = e.clientX; sy = e.clientY; far = false; if (mouse(e)) { this.aimAt(s, sx, sy); this.press(s, e.timeStamp); } else if (this.dead.has(s.pid)) { far = true; this.finger = [sx, sy]; this.aimAt(s, sx, sy); }
     });
     cv.addEventListener('pointermove', e => {
       const s = this.seats[0]; if (!s || busy() || duo()) return;
@@ -168,15 +179,15 @@ class App {
     const end = cancel => e => { if (e.pointerId !== id) return; id = this.finger = null; if (mouse(e)) this.release(this.seats[0], cancel, e.timeStamp); }; cv.addEventListener('pointerup', end(false)); cv.addEventListener('pointercancel', end(true));
     // Mausrad blättert durch die Waffen; Trackpads schicken viele kleine Schritte, darum sammeln
     $('#hud').addEventListener('wheel', e => this._wheel(e), { passive: false }); cv.addEventListener('wheel', e => this._wheel(e), { passive: false });
-    this._wheel = e => { const s = this.seats[0], now = performance.now(); if (!s || busy() || duo()) return; e.preventDefault(); if (now - wheelT > 300) wheel = 0; wheelT = now; wheel += (e.deltaY || e.deltaX) * (e.deltaMode ? 33 : 1); if (Math.abs(wheel) >= 45 && now > (this.wheelN || 0)) { this.cycle(s, Math.sign(wheel)); wheel = 0; this.wheelN = now + 90; } };
+    this._wheel = e => { const s = this.seats[0], now = performance.now(); if (!s || busy() || duo() || this.dead.has(s.pid)) return; e.preventDefault(); if (now - wheelT > 300) wheel = 0; wheelT = now; wheel += (e.deltaY || e.deltaX) * (e.deltaMode ? 33 : 1); if (Math.abs(wheel) >= 45 && now > (this.wheelN || 0)) { this.cycle(s, Math.sign(wheel)); wheel = 0; this.wheelN = now + 90; } };
     for (const n of ['contextmenu', 'gesturestart', 'dblclick']) document.addEventListener(n, e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
     addEventListener('pointerdown', () => this.audio.unlock(), true);
     const maps = () => (duo() ? [Keys.map.duoA, Keys.map.duoB] : [Keys.map.solo]);
     addEventListener('keydown', e => {
       if (e.target.tagName === 'INPUT' || busy() || e.ctrlKey || e.metaKey || e.altKey) return; this.audio.unlock();
       if (e.code === 'Escape') { e.preventDefault(); this.ui.menu(); return; } let hit = false;
-      maps().forEach((m, i) => { for (const [act, codes] of Object.entries(m)) if (codes.includes(e.code)) { hit = true; const s = this.seats[i]; if (!s || e.repeat) continue; if (act === 'fire') { if (this.seats.every(q => this.dead.has(q.pid))) this.skip(4); else this.press(s, e.timeStamp); } else if (act === 'prev') this.cycle(s, -1); else if (act === 'next') this.cycle(s, 1); else if (act === 'kuppel' || act === 'flicken') this.use(s, act); } });
-      if (!hit && !duo() && /^Digit[1-9]$/.test(e.code) && this.seats[0]) { hit = true; const a = this.arms(this.seats[0])[+e.code[5] - 1]; if (a) this.choose(this.seats[0], a); }
+      maps().forEach((m, i) => { for (const [act, codes] of Object.entries(m)) if (codes.includes(e.code)) { hit = true; const s = this.seats[i]; if (!s || e.repeat) continue; if (act === 'fire') this.press(s, e.timeStamp); else if (this.dead.has(s.pid)) { if (['prev', 'next', 'kuppel', 'flicken'].includes(act)) this.drehWind(s); } else if (act === 'prev') this.cycle(s, -1); else if (act === 'next') this.cycle(s, 1); else if (act === 'kuppel' || act === 'flicken') this.use(s, act); } });
+      if (!hit && !duo() && /^Digit[1-9]$/.test(e.code) && this.seats[0] && !this.dead.has(this.seats[0].pid)) { hit = true; const a = this.arms(this.seats[0])[+e.code[5] - 1]; if (a) this.choose(this.seats[0], a); }
       if (hit) { e.preventDefault(); this.keys.add(e.code); }
     });
     addEventListener('keyup', e => { this.keys.delete(e.code); maps().forEach((m, i) => { if (m.fire.includes(e.code)) this.release(this.seats[i], false, e.timeStamp); }); });
@@ -184,7 +195,7 @@ class App {
   }
   /* Das Rohr zeigt dorthin, wo Maus oder Finger sind */
   aimAt(s, x, y) {
-    const t = this.towers?.find(q => q.id === s.pid); if (!t || !t.alive) return; const v = this.view, [a, b] = v.toScreen(t.x, t.y - PIVOT - v._v(t.id).lift), dx = x - a, dy = b - y; if (dx * dx + dy * dy < 400) return;
+    const t = this.towers?.find(q => q.id === s.pid); if (!t) return; const v = this.view; if (!t.alive) { s.ziel = clamp((x - v.ox) / v.cam.s, 0, v.W); return; } const [a, b] = v.toScreen(t.x, t.y - PIVOT - v._v(t.id).lift), dx = x - a, dy = b - y; if (dx * dx + dy * dy < 400) return;
     let w = (Math.atan2(dy, dx) * 180) / Math.PI; if (w < -90) w += 360; w = clamp(w, -30, 210); s.aimed += Math.abs(w - s.ang); s.ang = w; this.zielT = performance.now() + 500; s.show = this.zielT + 300;
   }
   /* Ausgeschieden und allein: vorspulen */
@@ -195,22 +206,22 @@ class App {
     const m = this.model, ui = this.ui; m.apply(ev);
     const isMine = id => this.seats.some(s => s.pid === id);
     switch (ev[0]) {
-      case 'sync': this.dead = new Set((ev[1].x || []).map(x => x[0])); this._seats(); for (const s of this.seats) s.init = true; this.enter(m.phase); break;
+      case 'sync': this.dead = new Set((ev[1].x || []).map(x => x[0])); this._seats(); for (const s of this.seats) s.init = true; if (ev[1].ro) this.film.start(ev[1].ro, ev[1].h, ev[1].x); this.enter(m.phase); if (ev[1].fl && ev[1].live) ui.floodT = performance.now() + ev[1].fl * 1000; break;
       case 'roster': this._seats(); if (this.phase === 'lobby') ui.lobby(); else if (this.phase === 'battle') ui.chips(); else if (this.phase === 'shop') { ui.stand(); ui.shopPaint(); } break;
       case 'cfg': if (this.phase === 'lobby') ui.lobby(); break;
       case 'inv': if (this.phase === 'battle' && isMine(ev[1])) ui.arms(); else if (this.phase === 'shop' && isMine(ev[1])) { ui.shopPaint(); this._save(); } break;
       case 'amm': { const s = this.seats.find(q => q.pid === ev[1]); if (s) { if (ev[3] <= 0 && s.weapon === ev[2]) s.weapon = 'kugel'; ui.arms(); } break; }
-      case 'round': this.dead.clear(); if (this.src.speed) this.src.speed = 1; for (const s of this.seats) s.init = true; break;
+      case 'round': this.film.start(ev); this.dead.clear(); if (this.src.speed) this.src.speed = 1; for (const s of this.seats) s.init = true; break;
       case 'phase': this.enter(ev[1]); break;
-      case 'go': ui.say('Feuer frei!', '', 900); this.audio.play('go'); ui.floodT = performance.now() + (62 + m.players.length * 4) * 1000; break;
+      case 'go': ui.say('Feuer frei!', '', 900); this.audio.play('go'); ui.floodT = performance.now() + ev[1] * 1000; break;
       case 'flood': ui.floodT = 0; $('#uhr').textContent = 'Die Flut steigt'; $('#uhr').classList.add('flut'); ui.say('Die Flut steigt!', 'Ab nach oben.', 1800, true); break;
-      case 'die': { this.dead.add(ev[1]); ui.chips(); const k = m.player(ev[2]); if (isMine(ev[2]) && ev[1] !== ev[2]) { ui.say('Volltreffer!', `${m.player(ev[1])?.name || 'Gegner'} ist Schutt.`, 1500, true); this.buzz(60); } else if (isMine(ev[1])) ui.say('Autsch!', ev[3] === 'wasser' ? 'Dein Turm ist baden gegangen.' : k && k.id !== ev[1] ? `${k.name} hat dich erwischt.` : 'Das warst du selbst.', 2200, true); break; }
+      case 'die': { this.dead.add(ev[1]); ui.chips(); const k = m.player(ev[2]); if (isMine(ev[2]) && ev[1] !== ev[2]) { ui.say('Volltreffer!', `${m.player(ev[1])?.name || 'Gegner'} ist Schutt.`, 1500, true); this.buzz(60); } else if (isMine(ev[1])) ui.say('Autsch!', `${ev[3] === 'wasser' ? 'Dein Turm ist baden gegangen.' : k && k.id !== ev[1] ? `${ev[3] === 'spuk' ? 'Der Geist von ' : ''}${k.name} hat dich erwischt.` : 'Das warst du selbst.'} Jetzt spukst du!`, 2600, true); break; }
       case 'end': { const w = m.player(ev[1]), mine = w && isMine(w.id); m.lastRows = Object.fromEntries(ev[2].map(r => [r[0], r])); const r = this.seats.length === 1 && m.lastRows[this.seats[0].pid]; if (this.src.speed) this.src.speed = 1; ui.floodT = 0; $('#uhr').textContent = ''; setTimeout(() => { if (this.phase === 'battle' && m.last) { ui.shout(!w ? 'Alle Schutt!' : mine && this.seats.length === 1 ? 'Runde gewonnen!' : `${w.name} gewinnt!`, r ? `+${taler(r[3])} Taler für dich` : '', true); this.audio.play(mine || !this.seats.length ? 'win' : 'lose'); } }, 1100); break; }
     }
   }
   enter(phase) {
-    this.phase = phase; const ui = this.ui;
-    if (phase === 'lobby') ui.lobby(); else if (phase === 'battle') { if (this.multi) ui.close(); this.bg = null; ui.battle(); } else if (phase === 'shop') { ui.shop(); this._save(); } else if (phase === 'final') { if (!this.multi) Store.del('save'); if (this.model.final) ui.final(); }
+    this.phase = phase; const ui = this.ui; if (phase !== 'schuss') this.film.ende(this.view);
+    if (phase === 'lobby') ui.lobby(); else if (phase === 'battle') { if (this.multi) ui.close(); this.bg = null; ui.battle(); } else if (phase === 'schuss') { if (this.multi) ui.close(); ui.schuss(this.model.schuss, !this.bg && this.film.los(this.view, this.model.schuss)); } else if (phase === 'shop') { ui.shop(); this._save(); } else if (phase === 'final') { if (!this.multi) Store.del('save'); if (this.model.final) ui.final(); }
     if (phase === 'lobby' && !this.bg) this.demo(); this.resize();
   }
   _save() { if (this.src?.match && !this.multi && this.phase === 'shop') Store.set('save', this.src.match.save()); }
@@ -218,13 +229,14 @@ class App {
   frame(t) {
     const dt = clamp((t - this.last) / 1000, 0.001, 0.1), now = performance.now(); this.last = t; let S = null; this.audio.quiet = !!this.bg;
     if (this.src) {
-      const src = this.src; src.update(dt);
-      for (const ev of src.take()) { if (this.src !== src) break; if (!this.bg || ev[0] === 'round' || ev[0] === 'sync') { if (this.bg && (ev[0] === 'round' || ev[1].ro)) this.bg = null; if (!this.bg) { if (ev[0] === 'round') this.view.handle(['roster', src.match ? src.match.rosterRows() : this._rows]); this.view.handle(ev); } } if (ev[0] === 'roster') this._rows = ev[1]; else if (ev[0] === 'sync') this._rows = ev[1].r; this.handle(ev); if (ev[0] === 'final') this.enter('final'); }
+      const src = this.src; src.update(dt); if (this.phase === 'battle') { if (t - this.lastT > 700) this.film.luecke(); this.film.uhr(src.match?.sim?.t, dt * (this.ts ?? 1)); } this.lastT = t;
+      for (const ev of src.take()) { if (this.src !== src) break; if (!this.bg || ev[0] === 'round' || ev[0] === 'sync') { if (this.bg && (ev[0] === 'round' || ev[1].ro)) this.bg = null; if (!this.bg) { if (ev[0] === 'round') this.view.handle(['roster', src.match ? src.match.rosterRows() : this._rows]); this.view.handle(ev); this.film.ereignis(ev, ev[0] === 'die' && this.view._v(ev[1]).rx); } } if (ev[0] === 'roster') this._rows = ev[1]; else if (ev[0] === 'sync') this._rows = ev[1].r; this.handle(ev); if (ev[0] === 'final') this.enter('final'); }
       const bad = this.src === src && src.net?.status?.(); if (bad) { this.lost(bad); return; }
-      if (this.src && !this.bg) S = src.state();
+      if (this.src && !this.bg) S = this.film.lauf ? this.film.vor(this.view, this.src.match?.paused ? 0 : dt) : src.state(); if (S && this.phase === 'battle') { this.ts = S.ts ?? 1; this.film.bild(S); }
     }
     if (this.bg) { this.bg.update(dt); for (const ev of this.bg.take()) this.view.handle(ev); S = this.bg.state(); }
-    if (!S || !S.towers) return; const battle = this.phase === 'battle' && !this.bg, aim = {}; let show = false; this.towers = battle ? S.towers : null; if (this.finger && this.seats[0] && !this.ui.blocked) this.aimAt(this.seats[0], ...this.finger);   // auch wenn sich Bild oder Turm bewegen
+    if (!S || !S.towers) return; const battle = this.phase === 'battle' && !this.bg, aim = {}; let show = false; if (battle && this.model.live && this.ui.floodT) this.ui.floodT -= dt * 1000 * ((S.ts ?? 1) - 1);   // Pause, Zeitlupe und Zeitraffer gelten auch für die Uhr
+    this.towers = battle ? S.towers : null; if (this.finger && this.seats[0] && !this.ui.blocked) this.aimAt(this.seats[0], ...this.finger);   // auch wenn sich Bild oder Turm bewegen
     if (battle) for (const s of this.seats) { this._seatFrame(s, S, dt, now); if (this.model.live || this.model.phaseEnd) aim[s.pid] = s; if (s.held || s.show > now) show = true; }
     this.view.frame(this.src?.match?.paused ? 0.0001 : dt, S, { meIds: battle ? this.seats.map(s => s.pid) : [], aim: battle && !this.model.last ? aim : null, dragging: show, still: now < this.zielT, plain: !!this.bg || this.phase === 'final' || this.phase === 'shop' });
     if (battle) this.ui.frame(S); else if (this.phase === 'shop') this.ui.shopFrame();
