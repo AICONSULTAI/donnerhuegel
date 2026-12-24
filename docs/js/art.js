@@ -168,7 +168,7 @@ const Art = {
       case 'mauer': c.fillStyle = '#c9bda6'; c.fillRect(-13, -9, 26, 19); c.fillStyle = 'rgba(42,20,60,.22)'; c.fillRect(4, -9, 9, 19); L(1.8, '#7a6d5e'); c.beginPath(); for (const y of [-3, 3.5]) { c.moveTo(-13, y); c.lineTo(13, y); } for (const [x, a, b] of [[-4, -9, -3], [6, -9, -3], [-9, -3, 3.5], [1, -3, 3.5], [10, -3, 3.5], [-4, 3.5, 10], [6, 3.5, 10]]) { c.moveTo(x, a); c.lineTo(x, b); } c.stroke(); break;
       case 'lader': for (const x of [-6, 5]) { c.save(); c.translate(x, 2); poly([[-4, 9], [-4, -4], [0, -12], [4, -4], [4, 9]], '#e2b04c'); poly([[-4, -4], [0, -12], [4, -4]], '#c0432f'); c.fillStyle = 'rgba(60,20,30,.25)'; c.fillRect(1, -4, 3, 13); c.restore(); } break;
       case 'taler': ball(10, '#f2b632'); L(1.8, '#b67a1a'); c.beginPath(); c.arc(0, 0, 6.6, 0, TAU); c.stroke(); break;
-      default: ball(7, '#555');
+      default: if (this.mehr?.[id]) this.mehr[id](c, t, { ball, L, poly }); else ball(7, '#555');
     }
   },
   /* Symbol als Bild für die Oberfläche */

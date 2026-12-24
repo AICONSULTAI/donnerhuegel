@@ -32,8 +32,8 @@ class Sound {
   tone(type, f0, f1, dur, vol, pan = 0.5, at = 0) { const x = this.ctx, t = x.currentTime + at, o = x.createOscillator(); o.type = type; o.frequency.setValueAtTime(Math.max(20, f0), t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); o.connect(this._dst(pan, vol, t, dur)); o.start(t); o.stop(t + dur + 0.02); }
   hiss(type, f0, f1, dur, vol, pan = 0.5, at = 0, q = 0.8) { const x = this.ctx, t = x.currentTime + at, s = x.createBufferSource(), f = x.createBiquadFilter(); s.buffer = this.noise; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur); s.connect(f); f.connect(this._dst(pan, vol, t, dur)); s.start(t, Math.random()); s.stop(t + dur + 0.02); }
 
-  play(name, { x = 0.5, size = 1, pitch = 0 } = {}) {
-    if (!this.ctx || !this.sfx || this.ctx.state !== 'running' || this.quiet) return; const now = this.ctx.currentTime, gap = { step: 0.09, hit: 0.05, boom: 0.03, ding: 0.1, rumble: 0.2 }[name] || 0.02; if (now - (this.last[name] || -1) < gap) return; this.last[name] = now;
+  play(name, { x = 0.5, size = 1, pitch = 0, hoch = 1 } = {}) {
+    if (!this.ctx || !this.sfx || this.ctx.state !== 'running' || this.quiet) return; const now = this.ctx.currentTime, gap = { step: 0.09, huhn: 0.12, boing: 0.06, hit: 0.05, boom: 0.03, ding: 0.1, rumble: 0.2 }[name] || 0.02; if (now - (this.last[name] || -1) < gap) return; this.last[name] = now;
     const T = (...a) => this.tone(...a), N = (...a) => this.hiss(...a), s = clamp(size, 0.4, 4.5), k = Math.sqrt(s);
     switch (name) {
       case 'fire': N('lowpass', 2600 / k, 160, 0.26 * k, 0.75, x); T('sine', 190 / k, 42, 0.3 * k, 0.8, x); T('square', 90, 40, 0.07, 0.2, x); break;
@@ -62,7 +62,7 @@ class Sound {
       case 'loot': [659, 784, 988, 1319].forEach((f, i) => T('triangle', f, f, 0.18, 0.2, x, i * 0.06)); break;
       case 'crate': T('sine', 880, 1100, 0.2, 0.12); T('sine', 1100, 1320, 0.25, 0.12, 0.5, 0.14); break;
       case 'step': T('triangle', 300, 170, 0.05, 0.16, x); N('highpass', 2600, 1500, 0.04, 0.09, x); break;
-      case 'voice': { const b = [150, 210, 120, 180, 250, 135][pitch % 6]; for (let i = 0; i < 3; i++) { T('sawtooth', b * rand(0.95, 1.35), b * rand(0.75, 1.1), 0.1, 0.1, x, i * 0.11); T('sine', b * 3 * rand(0.9, 1.3), b * 2.4, 0.1, 0.1, x, i * 0.11); } break; }
+      case 'voice': { const b = [150, 210, 120, 180, 250, 135][pitch % 6] * hoch; for (let i = 0; i < 3; i++) { T('sawtooth', b * rand(0.95, 1.35), b * rand(0.75, 1.1), 0.1, 0.1, x, i * 0.11); T('sine', b * 3 * rand(0.9, 1.3), b * 2.4, 0.1, 0.1, x, i * 0.11); } break; }
       case 'horn': [0, 0.55].forEach(d => { T('sawtooth', 147, 147, 0.5, 0.16, 0.5, d); T('sawtooth', 220, 220, 0.5, 0.12, 0.5, d); }); break;
       case 'count': T('square', 330, 330, 0.12, 0.13); T('triangle', 660, 660, 0.16, 0.2); break;
       case 'go': [523, 659, 784].forEach(f => T('sawtooth', f, f, 0.45, 0.09)); N('highpass', 6000, 3000, 0.3, 0.15); break;
@@ -72,6 +72,21 @@ class Sound {
       case 'no': T('square', 170, 120, 0.16, 0.13); break;
       case 'spuk': { const k = [1, 1.12, 0.9, 1.25, 0.8, 1.06][pitch % 6]; T('sine', 380 * k, 720 * k, 0.22, 0.16, x); T('sine', 720 * k, 300 * k, 0.45, 0.14, x, 0.2); break; }
       case 'boe': N('bandpass', 400, 1900, 0.9, 0.5, x, 0, 1.6); N('bandpass', 1500, 500, 0.8, 0.35, 1 - x, 0.35, 1.6); break;
+      case 'huhn': { const p = [1, 1.15, 0.9, 1.25][pitch % 4]; for (let i = 0; i < 5; i++) { const f = (i === 4 ? 1050 : 560 + rand(160)) * p; T('sawtooth', f * 0.7, f, i === 4 ? 0.22 : 0.05, 0.13, x, i * 0.085); T('square', f * 1.4, f * 1.1, 0.05, 0.05, x, i * 0.085); } break; }
+      case 'hahn': [[620, 700, 0.12, 0], [700, 760, 0.12, 0.16], [760, 1180, 0.3, 0.32], [1180, 620, 0.75, 0.62]].forEach(([a, b, d, at]) => { T('sawtooth', a, b, d, 0.14, 0.4, at); T('square', a * 1.5, b * 1.5, d, 0.04, 0.4, at); }); break;
+      case 'boing': T('sine', 170, 560, 0.14, 0.35, x); T('sine', 560, 240, 0.2, 0.25, x, 0.13); T('triangle', 340, 900, 0.1, 0.12, x); break;
+      case 'ufo': for (let i = 0; i < 10; i++) T('sine', i % 2 ? 690 : 560, i % 2 ? 560 : 690, 0.17, 0.13, 0.2 + i * 0.03, i * 0.16); break;
+      case 'strahl': for (let i = 0; i < 14; i++) T('sine', 300 + i * 45, 360 + i * 60, 0.2, 0.12, x, i * 0.12); N('bandpass', 700, 2600, 1.7, 0.12, x, 0, 3); break;
+      case 'ufoweg': T('sawtooth', 1200, 90, 1.3, 0.16, x); for (let i = 0; i < 9; i++) T('square', 900 - i * 80, 700 - i * 70, 0.08, 0.09, x, i * 0.12); break;
+      case 'riese': [130, 164, 196, 262].forEach((f, i) => { T('sawtooth', f, f * 1.05, 0.22, 0.16, x, i * 0.09); T('square', f / 2, f / 2, 0.22, 0.12, x, i * 0.09); }); break;
+      case 'zwerg': [1047, 1319, 1568, 2093].forEach((f, i) => T('triangle', f, f * 1.06, 0.1, 0.17, x, i * 0.06)); break;
+      case 'normal': T('sine', 500, 330, 0.18, 0.16, x); break;
+      case 'krone': [523, 523, 784, 1047].forEach((f, i) => { T('sawtooth', f, f, i === 3 ? 0.5 : 0.1, 0.11, x, i * 0.11); T('triangle', f * 1.5, f * 1.5, i === 3 ? 0.5 : 0.1, 0.1, x, i * 0.11); }); break;
+      case 'regel': [294, 294, 415, 622].forEach((f, i) => { T('sawtooth', f, f, i === 3 ? 0.7 : 0.14, 0.12, 0.5, i * 0.13); T('square', f / 2, f / 2, i === 3 ? 0.7 : 0.14, 0.08, 0.5, i * 0.13); }); break;
+      case 'donner': N('lowpass', 900, 50, 2.6, 0.7, rand(0.2, 0.8)); N('lowpass', 300, 40, 3.2, 0.5, 0.5, 0.3); N('highpass', 2500, 900, 0.16, 0.2, 0.5); break;
+      case 'disco': {   // fünf Sekunden Tanzmusik: Bassdrum auf jeden Schlag, dazwischen Becken und Bass
+        const B = [55, 55, 82.4, 65.4, 73.4, 73.4, 98, 82.4]; for (let i = 0; i < 20; i++) { const at = i * 0.24; if (i % 2 === 0) { T('sine', 150, 42, 0.16, 0.55, x, at); T('sawtooth', 440 * [1, 1.189, 1.335, 1.189, 1][(i / 4) | 0], 440 * [1, 1.189, 1.335, 1.189, 1][(i / 4) | 0], 0.07, 0.07, x, at); } else N('highpass', 7000, 5000, 0.06, 0.2, x, at); if (i % 4 === 2) N('bandpass', 1900, 1200, 0.12, 0.3, x, at); T('square', B[i % 8] * 2, B[i % 8] * 2, 0.13, 0.11, x, at); } break;
+      }
       case 'fuse': N('highpass', 5000, 7000, 0.12, 0.12, x); break;
       case 'win': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => { T('sawtooth', f, f, i === 5 ? 0.7 : 0.16, 0.1, 0.5, i * 0.14); T('triangle', f / 2, f / 2, i === 5 ? 0.7 : 0.16, 0.18, 0.5, i * 0.14); }); break;
       case 'lose': [392, 370, 349, 330].forEach((f, i) => T('sawtooth', f, f * 0.97, i === 3 ? 0.8 : 0.26, 0.1, 0.5, i * 0.28)); break;

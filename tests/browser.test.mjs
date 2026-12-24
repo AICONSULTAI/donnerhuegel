@@ -6,6 +6,7 @@
                                             (holt den Vermittlungsserver per npx)
      node tests/browser.test.mjs neu        zum ersten Mal da: Einladung, Namensabfrage, ruhiger Start, Laden
      node tests/browser.test.mjs allein     Einzelspiel, Tastatur, Zweierspiel, Weiterspielen
+     node tests/browser.test.mjs wirbel     Teams und Verrücktes: Einstellungen, Seiten im Raum, alle Sonderregeln, Hühner, UFO, Pilze, Disco, Krone
      node tests/browser.test.mjs hand       Bedienung: halten und loslassen, wischen, Mausrad, Tasten umbelegen */
 import { createRequire } from 'node:module'; import { spawn } from 'node:child_process'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import fs from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -32,10 +33,11 @@ const FAKE_ROOM = () => {
   window.claude = { use: async n => (n === 'room' ? { join } : null) };
 };
 
-async function open(name, opt, { ctx, url = URL0, fake, peer, neu } = {}) {
+async function open(name, opt, { ctx, url = URL0, fake, peer, neu, wild } = {}) {
   const c = ctx || (await browser.newContext(opt)), p = await c.newPage(); if (ctx) await p.setViewportSize(opt.viewport);
   p.on('pageerror', e => fails.push(`${name}: ${e.stack.split('\n').slice(0, 3).join(' | ')}`)); p.on('console', m => m.type() === 'error' && fails.push(`${name} Konsole: ${m.text()}`));
   if (!neu) await p.addInitScript(n => { localStorage['dh.ich'] ??= JSON.stringify({ name: n }); }, name.slice(0, 14));   // sonst fragt das Spiel beim ersten Raum nach dem Namen
+  if (!neu && !wild) await p.addInitScript(() => { localStorage['dh.opts'] ??= JSON.stringify({ wirbel: 0, raum: { wirbel: 0 } }); });   // brav: Hühner und UFO stören beim Nachzählen, sie haben ihren eigenen Teil
   if (fake) await p.addInitScript(FAKE_ROOM); if (peer) await p.addInitScript(port => { window.DH_PEER = { host: '127.0.0.1', port, path: '/', secure: false }; }, peer); await p.goto(url); await p.waitForFunction('window.app', null, { timeout: 15000 }); return p;
 }
 const shot = (p, n) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}.png` });
@@ -85,8 +87,8 @@ async function wiederholung(part, ps, film = true) {
 }
 /* Ein sicherer Volltreffer auf Turm 1, danach fallen die übrigen. Ohne nennenswerten Schuss gäbe es keine Wiederholung. */
 async function volltreffer(p) {
-  await until(p, 'app.src.match.sim.live'); await p.evaluate(() => { const s = app.src.match.sim, t = s.tower(0), z = s.towers[1]; if (z.shield) z.shield = 0; z.hp = 5; t.cool = 0; t.ang = 90; t.pow = 60; const vor = new Set(s.shots); s.fire(t, 'kugel'); const k = s.shots.find(q => !vor.has(q) && q.o === 0); k.x = z.x; k.y = z.y - 190; k.vx = 0; k.vy = 260; });
-  await until(p, '!app.src.match.sim.towers[1].alive', null, 5000); await p.evaluate(() => { const s = app.src.match.sim; for (const t of s.towers.slice(2)) s.hurt(t, 9999, 0, 'kugel'); });
+  await until(p, 'app.src.match.sim.live'); await p.evaluate(() => { const s = app.src.match.sim, t = s.tower(0), z = s.towers[1]; if (z.shield) z.shield = 0; z.hp = 5; Object.assign(app.src.match.player(z.id).inv, { flicken: 0, kuppel: 0 }); t.cool = 0; t.ang = 90; t.pow = 60; const vor = new Set(s.shots); s.fire(t, 'kugel'); const k = s.shots.find(q => !vor.has(q) && q.o === 0); k.x = z.x; k.y = z.y - 190; k.vx = 0; k.vy = 260; window.__k = k; });
+  await until(p, '!app.src.match.sim.towers[1].alive', null, 5000).catch(async e => { throw new Error('Volltreffer daneben: ' + (await p.evaluate(() => { const s = app.src.match.sim, z = s.towers[1], k = window.__k; return JSON.stringify([app.phase, s.live, s.over, app.src.match.paused, z.hp, z.shield, z.x, z.y, k.dead, k.x, k.y, s.crates.length]); })) + ' ' + e.message.slice(0, 80)); }); await p.evaluate(() => { const s = app.src.match.sim; for (const t of s.towers.slice(2)) s.hurt(t, 9999, 0, 'kugel'); });
 }
 /* Eigener Turm weg: schweben, Bombe werfen, Wind drehen; so, wie es beim Gastgeber ankommt */
 async function geist(part, p, H, pid, touch) {
@@ -112,7 +114,7 @@ async function duo(part) {
   await volltreffer(p); await wiederholung(part, [p]); await until(p, 'app.phase==="shop"'); const t1 = await p.textContent('#ladenTitel'); await p.click('#ladenFertig'); assert.notEqual(await p.textContent('#ladenTitel'), t1); await p.click('#ladenFertig'); await until(p, 'app.model.round===2'); say(part, 'zu zweit an einer Tastatur, Laden nacheinander');
 }
 async function ganz(part) {   // eine ganze Partie im Zeitraffer bis zur Siegerehrung, dann Revanche
-  const p = await open('Ganz', HANDY); await p.evaluate(() => { app.opts.rounds = 3; app.opts.hp = 150; app.startSolo(); }); await p.evaluate(() => { window.__t = setInterval(() => { if (!app.src) return; if (app.phase === 'battle') app.src.speed = 12; else if (app.phase === 'schuss') { window.__f = (window.__f || 0) + !!app.film.lauf; app.ui.schussDone(); } else if (app.phase === 'shop') app.ui.shopDone(); }, 100); });
+  const p = await open('Ganz', HANDY); await p.evaluate(() => { app.opts.rounds = 3; app.opts.hp = 150; app.opts.wirbel = 2; app.startSolo(); }); await p.evaluate(() => { window.__t = setInterval(() => { if (!app.src) return; if (app.phase === 'battle') app.src.speed = 12; else if (app.phase === 'schuss') { window.__f = (window.__f || 0) + !!app.film.lauf; app.ui.schussDone(); } else if (app.phase === 'shop') app.ui.shopDone(); }, 100); });
   await until(p, 'app.phase==="final"', null, 55000); await p.evaluate('clearInterval(window.__t)'); await p.waitForTimeout(500); assert.ok((await p.locator('#preise li').count()) >= 2, 'Spaßpreise'); assert.ok(await p.evaluate('window.__f') >= 1, 'mindestens eine Wiederholung'); await shot(p, 'finale'); await p.click('#btnNochmal'); await until(p, 'app.model.round===1&&app.phase==="battle"'); say(part, 'ganze Partie bis zum Sieger, Revanche');
 }
 
@@ -158,9 +160,28 @@ async function tasten(part) {
   await p.keyboard.press('Escape'); await p.click('text=Einstellungen'); await p.click('.taste[data-akt=fire]'); await p.keyboard.press('KeyF'); assert.deepEqual(await p.evaluate('[Keys.map.solo.fire[0],Keys.map.solo.kuppel[0]]'), ['KeyF', 'Space'], 'doppelte Belegung wird getauscht'); await p.click('.taste[data-akt=next]'); await p.keyboard.press('Escape'); assert.ok(await p.evaluate('app.ui.blocked'), 'Esc bricht nur die Tastensuche ab'); await shot(p, 'tasten'); await p.click('#dialog .btn.gruen');
   await ready(p); await p.waitForTimeout(700); await p.keyboard.press('KeyF', { delay: 350 }); await until(p, 'S.length===2'); await p.reload(); await p.waitForFunction('window.app'); assert.equal(await p.evaluate('Keys.map.solo.fire[0]'), 'KeyF', 'Belegung bleibt'); await p.click('#btnWahl'); await p.click('text=Zurück auf Werkseinstellung'); assert.equal(await p.evaluate('Keys.map.solo.fire[0]'), 'Space'); say(part, 'Taste umgelegt, getauscht, bleibt nach Neuladen, zurückgesetzt');
 }
+/* Teams und Verrücktes, erst allein, dann im Raum mit einem Handy: Was beim Gastgeber passiert, muss auch das Handy zeigen */
+async function irre(part) {
+  const p = await open('Irre', LAPTOP, { wild: true }); await p.click('#btnOptionen'); for (const t of ['Zwei Teams', 'Volle Kanne', '4']) await p.click(`#dialog button:text-is("${t}")`); await shot(p, 'wirbel_optionen'); await p.click('#dialog .btn.rot'); await until(p, 'app.phase==="battle"');
+  const R = await p.evaluate(() => [app.model.cfg.teams, app.model.cfg.wirbel, app.model.regel, REGELN[app.model.regel]?.n, document.querySelectorAll('.kopf.team').length, document.querySelector('#regel').textContent, app.model.players.map(q => q.team).sort().join('')]); assert.deepEqual(R.slice(0, 2), [1, 2]); assert.ok(R[2], 'volle Kanne: jede Runde eine Regel'); assert.equal(R[4], 5); assert.equal(R[5], R[3]); assert.match(R[6], /^1+2+$/);
+  await until(p, n => document.querySelector('#ansage').textContent.startsWith(n), R[3], 4000); await until(p, () => /^3Runde 1/.test(document.querySelector('#ansage').textContent), null, 6000); say(part, `Teams und Regel eingestellt, „${R[3]}“ wird vor dem Start angesagt`);
+  await until(p, 'app.model.live'); await calm(p); await p.evaluate(() => { const m = app.src.match, s = m.sim, z = s.towers.find(t => m.player(t.id).team !== m.players[0].team); s.ufoT = 1e9; s.huehner = []; s._huhn(z.x, z.y - 60); s._salve(s.tower(0), 'huhn'); s._scheuche(s.huehner[0], 1, 0.4, 0); s.salven.at(-1).dmg = 300; s.nr = 0; });
+  await until(p, 'app.film.evs.some(e=>e[1][0]==="huhn")&&!app.src.match.sim.huehner.length', null, 9000); await p.waitForTimeout(300); await p.evaluate(() => { const m = app.src.match; for (const t of m.sim.towers) if (m.player(t.id).team !== m.players[0].team) m.sim.hurt(t, 99999, 0, 'kugel'); });
+  await until(p, () => /^Team (Donner|Blitz) gewinnt!/.test(document.querySelector('#ansage').textContent)); await shot(p, 'wirbel_sieg'); await wiederholung(part, [p]); assert.match(await p.textContent('#schussName'), /^Huhn von /); await until(p, 'app.phase==="shop"'); assert.match((await p.textContent('.punkte b')).trim(), /^(1 : 0|0 : 1)$/); assert.equal(await p.evaluate('app.view.terrain.checksum()===app.src.match.sim.terrain.checksum()'), true); say(part, 'gekicktes Huhn in der Wiederholung, Teamsieg, Punktestand');
+}
+async function seiten(part) {
+  const [H, A] = await Promise.all([open('Laptop', LAPTOP, { wild: true }), open('Handy', HANDY, { wild: true })]); await H.click('#btnRaum'); await until(H, 'app.phase==="lobby"'); await H.click('#lobbyWahl button:text-is("Zwei Teams")'); await A.fill('#code', await H.evaluate('app.code')); await A.click('#beitreten button'); await until(A, 'app.model.players.find(p=>p.uid===app.me.uid)?.team>0');
+  const t0 = await A.evaluate('app.model.players.find(p=>p.uid===app.me.uid).team'); assert.equal(await A.locator('.seitenkopf').count(), 2); await A.click('#spieler .seite'); await until(A, t => app.model.players.find(p => p.uid === app.me.uid).team === 3 - t, t0); await until(H, t => app.model.players.find(p => p.name === 'Handy').team === 3 - t, t0); await H.locator('#spieler .seite').last().click(); await H.waitForTimeout(400); const teams = p => p.evaluate(() => app.model.players.map(q => q.name + q.team).sort().join()); assert.equal(await teams(H), await teams(A)); await Promise.all([shot(H, 'wirbel_lobby'), shot(A, 'wirbel_lobby_handy')]); say(part, 'Seite wechseln am Handy und durch den Gastgeber');
+  await H.click('#lobbyWahl button:text-is("Alle gegen Computer")'); await until(A, 'app.model.cfg.teams===2&&app.model.players.every(p=>p.team===(p.ai<0?1:2))'); const start = r => H.evaluate(r => { const m = app.src.match; m.cfg.regel = r; if (m.phase === 'lobby') { m.setCfg({ hp: 500 }); app.startRoom(); } else { m._afterRound(); m.timer = 0; } }, r);
+  for (const r of ['nebel', 'mond', 'meteor', 'orkan', 'flummi', 'huehner']) {   // jede Regel ein paar Sekunden lang, echte Bilder auf beiden Geräten
+    await start(r); await until(A, r => app.model.regel === r && app.view.regel === r, r); await H.evaluate(() => { app.src.match.timer = 0.2; }); await Promise.all([H, A].map(p => until(p, 'app.model.live'))); await H.evaluate(() => { const m = app.src.match; for (const q of m.players) q.bot = null; for (const t of m.sim.towers) { t.hp = t.maxHp = 5000; t.ang = 60; t.cool = 0; m.sim.fire(t, 'kugel'); } }); await A.waitForTimeout(1500); await shot(A, 'wirbel_' + r); if (r !== 'huehner') await H.evaluate(() => { const m = app.src.match; m.round = 1; });
+  } assert.ok(await A.evaluate('app.src.state().huehner.length>=8'), 'Hühner auf dem Handy'); say(part, 'alle sechs Sonderregeln laufen auf Laptop und Handy');
+  await H.evaluate(() => { const m = app.src.match, s = m.sim, [a, b, c] = s.towers; s.pilz(a, 1); s.pilz(b, 2); s._disco(c.x, c.y - 30, a.id); m._hut(b.id, c.id); s._scheuche(s.huehner[0], 1, 1, a.id); s.ufoT = 0; }); await until(A, () => { const S = app.src.state(), v = app.view; return S.towers.some(t => t.gr === 1 && v._v(t.id).k > 1.3) && S.towers.some(t => t.gr === 2 && v._v(t.id).k < 0.75) && S.towers.some(t => t.tanz) && v.krone >= 0 && v.narr >= 0 && S.ufo; }, null, 9000); await shot(A, 'wirbel_alles'); say(part, 'Riese, Zwerg, Tanz, Hüte und UFO kommen am Handy an');
+  await until(A, 'app.src.state().towers.some(t=>t.ufo)', null, 25000); await shot(A, 'wirbel_ufo'); await until(A, '!app.src.state().ufo&&app.src.state().towers.every(t=>!t.ufo)', null, 25000); await H.evaluate(() => { app.src.match.paused = true; }); await H.waitForTimeout(900); const [h, a] = await Promise.all([H, A].map(p => p.evaluate(() => [app.view.terrain.checksum(), app.src.state().towers.map(t => Math.round(t.x)).join()]))); assert.deepEqual(a, h); say(part, 'UFO setzt den Turm ab, danach stehen alle auf beiden Geräten gleich');
+}
 const hand = () => Promise.all([finger('hand', 'quer', HANDY), finger('hand', 'hoch', { ...HANDY, viewport: { width: 390, height: 844 } }), tasten('hand')]);
 
-const PARTS = { hand, server: () => multi('server', false), raum: () => multi('raum', true), pages, neu: () => neu('neu'), allein: () => Promise.all([solo('allein'), duo('duo'), ganz('ganz')]) };
+const PARTS = { hand, wirbel: () => Promise.all([irre('allein'), seiten('raum')]), server: () => multi('server', false), raum: () => multi('raum', true), pages, neu: () => neu('neu'), allein: () => Promise.all([solo('allein'), duo('duo'), ganz('ganz')]) };
 const want = process.argv.slice(2), run = Object.entries(PARTS).filter(([n]) => !want.length || want.includes(n));
 const res = await Promise.allSettled(run.map(([, f]) => f())); res.forEach((r, i) => { if (r.status === 'rejected') fails.push(`${run[i][0]}: ${r.reason.stack.slice(0, 900)}`); });
 await browser.close(); srv.kill(); if (fails.length) { console.log('\nFEHLER\n' + fails.join('\n')); process.exit(1); } console.log('\nalles in Ordnung');

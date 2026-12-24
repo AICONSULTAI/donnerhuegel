@@ -5,6 +5,9 @@
 - allein gegen 1 bis 5 Computertürme in drei Stärken
 - bis zu 6 Leute auf Handys und Laptops, bunt gemischt, über Raumcode oder QR-Code
 - zu zweit an einer Tastatur
+- jeder gegen jeden, zwei Teams oder alle Menschen gegen die Computer; Unterzahl bekommt mehr Leben und lädt schneller
+- verrückte Runden: Mondschwere, Meteoritenregen, Nebelsuppe, Orkan, Flummi-Runde, Hühnerhof. Wie oft, stellt man selbst ein
+- explosive Hühner, ein UFO, das Türme entführt, Riesen- und Zwergenpilze, eine Discokugel mit Tanzzwang, Kopfgeld auf die Krone
 - wer raus ist, spukt weiter: als Geist über dem Hügel schweben, kleine Bomben werfen, den Wind drehen
 - nach jeder Runde läuft der beste (oder dümmste) Schuss noch einmal in Zeitlupe, zum Schluss gibt es Spaßpreise
 - Leben der Türme einstellbar: wenig (150), normal (300) oder viel (500 Punkte); eine Eisenkugel nimmt 20
@@ -56,10 +59,12 @@ Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder
 | Datei in `docs/js` | Aufgabe |
 |---|---|
 | `terrain.js`, `sim.js` | Gelände und Schlacht, läuft nur beim Gastgeber |
-| `items.js` | alle Waffen mit Preisen, Schaden und Texten |
+| `wirbel.js` | alles Verrückte in der Schlacht: Hühner, UFO, Pilze, Disco, Meteoriten |
+| `items.js` | alle Waffen mit Preisen, Schaden und Texten, dazu Sonderregeln und Teams |
 | `ai.js`, `match.js` | Computergegner, Runden, Geld, Laden |
 | `net.js` | Mehrspieler: Direktverbindung, WebSocket oder Claude-Raum |
 | `view.js`, `art.js`, `biomes.js`, `audio.js` | Bild und Ton |
+| `wirbelbild.js` | zeichnet das Verrückte: Hühner, UFO, Hüte, Disco, Nebel, Orkan, Mond |
 | `film.js` | filmt die Runde auf jedem Gerät mit und zeigt den Schuss der Runde |
 | `ui.js`, `main.js` | Bedienung und Ablauf |
 | `tasten.js` | Tastenbelegung: Vorgaben, eigene Tasten, Beschriftung |

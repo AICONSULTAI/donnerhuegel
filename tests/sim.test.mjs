@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 const dir = fileURLToPath(new URL('../docs/js/', import.meta.url));
 const ctx = vm.createContext({ console, performance, btoa, atob, Math, setTimeout });
 const load = f => vm.runInContext(fs.readFileSync(dir + f, 'utf8'), ctx, { filename: f });
-['util', 'items', 'terrain', 'sim', 'ai', 'match'].forEach(f => load(f + '.js'));
+['util', 'items', 'terrain', 'sim', 'wirbel', 'ai', 'match'].forEach(f => load(f + '.js'));
 const run = code => vm.runInContext(code, ctx);
 
 // 1. Gelände: gleicher Samen -> gleiches Profil, Packen verlustfrei, Startplätze trocken
@@ -130,7 +130,7 @@ const schau = run(`(() => {
   const res = { gezeigt: 0, runden: 0, dumm: 0, dauer: [], preise: {} };
   for (let g = 0; g < 10; g++) {
     const fires = new Set(); const m = new Match({ cpu: 4, level: g % 3, rounds: 3 }, ev => {
-      if (ev[0] === 'round') fires.clear(); if (ev[0] === 'fire') fires.add(ev[7]); if (ev[0] === 'spuk') fires.add(ev[4]); if (ev[0] === 'end') res.runden++;
+      if (ev[0] === 'round') fires.clear(); if (ev[0] === 'fire') fires.add(ev[7]); if (ev[0] === 'spuk' || ev[0] === 'huhn') fires.add(ev[4]); if (ev[0] === 'end') res.runden++;
       if (ev[0] === 'schuss') { const b = ev[1]; res.gezeigt++; if (b.dumm) res.dumm++; if (!fires.has(b.nr) || !m.player(b.o) || !(b.dmg || b.selbst) || b.flug < 0) throw new Error('Schuss ' + JSON.stringify(b)); }
       if (ev[0] === 'phase' && ev[1] === 'schuss') { res.dauer.push(ev[2]); if (ev[2] < 3 || ev[2] > 10) throw new Error('Wiederholung dauert ' + ev[2]); }
       if (ev[0] === 'final') { if (!ev[2].length) throw new Error('keine Preise'); for (const [k, id, w] of ev[2]) { res.preise[k] = (res.preise[k] || 0) + 1; if (!m.player(id) || !(w > 0)) throw new Error('Preis ' + k); } }
@@ -147,3 +147,38 @@ run(`(() => {   // überspringen: erst wenn alle Menschen wollen; alte Spielstä
   const s = JSON.parse(JSON.stringify(m.save())); for (const r of s.players) { delete r.stat; delete r.rSpuk; } const n = Match.load(s, () => {}); n.resumeShop(); n.preise(); n.players[0].stat.kisten++; if (n.players[1].stat.kisten) throw new Error('Statistik geteilt');
 })()`);
 console.log('ok  Schuss der Runde und Spaßpreise', JSON.stringify(schau));
+
+// 9. Teams: Seiten, Sieg für alle, Schonung der eigenen Leute, Ausgleich bei Unterzahl
+const teams = run(`(() => {
+  const soll = (a, t) => { if (!a) throw new Error('Teams: ' + t); }, ev = [], warte = (m, f, n = 4e5) => { while (!f() && n-- > 0) m.tick(1 / 60); soll(f(), 'hängt: ' + m.phase); }, res = { siege: [0, 0, 0] };
+  const neu = (cfg, leute) => { const m = new Match({ multi: true, wirbel: 0, rounds: 3, level: 1, ...cfg }, e => ev.push(e)); for (let i = 0; i < leute; i++) m.addPlayer({ uid: 'u' + i, name: 'M' + i }); m.fillBots(); return m; }, seite = (m, t) => m.players.filter(p => p.team === t);
+  let m = neu({ teams: 1, cpu: 3 }, 1); soll(seite(m, 1).length === 2 && seite(m, 2).length === 2, 'zwei gegen zwei'); const A = m.players[0], vor = A.team; m.cmd(A.id, 'team'); soll(A.team === 3 - vor && Math.abs(seite(m, 1).length - seite(m, 2).length) <= 1, 'Seite wechseln');
+  m.addPlayer({ uid: 'spät', name: 'Spät' }); soll(m.players.every(p => p.team === 1 || p.team === 2), 'Nachzügler ohne Team'); m.setCfg({ teams: 2 }); soll(m.players.every(p => p.team === (p.ai >= 0 ? 2 : 1)), 'Menschen gegen Computer'); m.setCfg({ teams: 0 }); soll(m.players.every(p => !p.team), 'ohne Teams');
+  m = neu({ teams: 1, cpu: 0 }, 2); m.cmd(m.players[1].id, 'team'); m.start(); soll(seite(m, 1).length === 1 && seite(m, 2).length === 1, 'eine Seite ist leer');
+  m = neu({ teams: 1, cpu: 0, hp: 300 }, 5); for (const p of m.players) p.team = 1; m.players[4].team = 2; m.start(); const L = m.players[4], T = m.sim.tower(L.id); soll(T.maxHp > m.sim.tower(0).maxHp * 3 && T.tempo < 0.6, 'Ausgleich ' + T.maxHp); warte(m, () => m.sim.live); m.calm = 1e9;
+  const a = m.sim.tower(0), b = m.sim.tower(1), h = b.hp, st = m.players[0].stars, g = m.players[0].money; m.sim.hurt(b, 40, 0, 'kugel'); soll(Math.abs(h - b.hp - 10) < 1.1, 'eigene Leute nehmen ein Viertel: ' + (h - b.hp)); m.sim.hurt(b, 99999, 0, 'kugel'); soll(!b.alive && m.players[0].stars === st && m.players[0].money === g && m.players[0].stat.mate > 0, 'Belohnung für Eigentreffer');
+  soll(!m.sim.over, 'zu früh vorbei'); m.sim.hurt(T, 99999, 0, 'kugel'); warte(m, () => m.ending); soll(m.punkte[1] === 1 && m.punkte[2] === 0, 'Punkte ' + m.punkte); soll(m.players.slice(0, 4).every(p => p.stars === (p.id === 0 ? 3 : 2) && p.wins === 1), 'alle im Team gewinnen: ' + m.players.map(p => p.stars)); const e = ev.findLast(q => q[0] === 'end'); soll(e[3] === 1 && e[4][1] === 1, 'Ereignis');
+  for (let i = 0; i < 6; i++) { const n = new Match({ teams: 1 + (i % 2), cpu: 4, level: 2, rounds: 3, wirbel: 2, multi: false }, () => {}); if (i % 2) n.addPlayer({ uid: 'x', name: 'X', ai: 2 }); n.start(); if (i % 2) for (const p of n.players) if (p.ai < 0) p.bot = new Bot(2); warte(n, () => n.phase === 'final' || n.phase === 'shop' && ((n.timer = 0), false), 3e6); const s = n.siegteam(); soll(n.punkte[1] + n.punkte[2] <= 3 && (s === 1 || s === 2), 'Endstand'); res.siege[s]++; }
+  const s = JSON.parse(JSON.stringify(m.save())), n = Match.load(s, () => {}); soll(n.punkte[1] === 1 && n.players[4].team === 2, 'Spielstand'); return res;
+})()`);
+console.log('ok  Teams', JSON.stringify(teams));
+
+// 10. Verrücktes: jede Sonderregel, Hühner, UFO, Pilze, Discokugel, Krone und Narrenkappe
+const irre = run(`(() => {
+  const soll = (a, t) => { if (!a) throw new Error('Verrückt: ' + t); }, res = {};
+  const auf = (regel, cfg = {}) => { const ev = [], m = new Match({ cpu: 4, level: 1, rounds: 3, hp: 300, regel, wirbel: 1, ...cfg }, e => ev.push(e)); m.start(); m.calm = 1e9; while (!m.sim.live) m.tick(1 / 60); m.sim.huehner = regel === 'huehner' ? m.sim.huehner : []; m.sim.ufoT = 1e9; m.sim.floodAt = 1e9; return [m, m.sim, ev, n => { for (let i = 0; i < n; i++) m.tick(1 / 60); }]; };
+  { const [, s] = auf('mond'), [, t] = auf(''); soll(s.g === t.g / 2, 'Schwerkraft'); }
+  { const [m, s, ev, lauf] = auf('meteor'); lauf(900); const n = ev.filter(e => e[0] === 'boom' && e[4] === 'meteor').length; soll(n >= 5, 'Meteoriten: ' + n); res.meteor = n; }
+  { const [m, s, , lauf] = auf('orkan'); let w = 0, dreh = 0, alt = s.wind; for (let i = 0; i < 60; i++) { lauf(60); w = Math.max(w, Math.abs(s.wind)); if (Math.sign(s.wind) !== Math.sign(alt)) dreh++; alt = s.wind; } soll(w > 60 && dreh > 1, 'Orkan ' + w + ' dreht ' + dreh); }
+  { const [m, s, ev, lauf] = auf('flummi'); for (const t of s.towers) { t.ang = t.x < s.W / 2 ? 70 : 110; t.pow = 40; t.cool = 0; m.cmd(t.id, 'fire', 'kugel', t.ang, t.pow); s.fire(t, 'kugel'); } lauf(600); const b = ev.filter(e => e[0] === 'boing').length; soll(b >= 3, 'Flummi: ' + b); }
+  { const [m, s, ev, lauf] = auf('huehner'); soll(s.huehner.length >= 12, 'Hühnerhof ' + s.huehner.length); const h = s.huehner[0], n0 = m.players[0].stat.huhn; s.explode(h.x + 30, h.y, 40, 10, 'kugel', 0); soll(h.st === 2 && m.players[0].stat.huhn > n0, 'Huhn erschrickt nicht'); lauf(400); soll(ev.some(e => (e[0] === 'boom' && e[4] === 'huhn') || e[0] === 'splash'), 'Huhn platzt nicht'); lauf(1500); soll(s.huehner.length >= 6, 'Nachschub ' + s.huehner.length); }
+  // UFO: holt einen Turm, setzt ihn woanders ab; ein Abschuss bringt Taler
+  { let ab = 0, da = 0; for (let g = 0; g < 6; g++) { const [m, s, ev, lauf] = auf(''); s.ufoT = 0; const x = s.towers.map(t => t.x); for (let i = 0; i < 2400 && !(s.ufo === null && ev.some(e => e[0] === 'ufo')); i++) lauf(1); soll(s.ufo === null, 'UFO bleibt hängen'); da++; const p = ev.find(e => e[0] === 'plumps'); if (p) { ab++; lauf(200); soll(Math.abs(s.tower(p[1]).x - x[p[1]]) > 60, 'nicht versetzt'); soll(!s.tower(p[1]).ufo, 'hängt noch'); } } soll(ab >= 4, 'abgesetzt: ' + ab); }
+  { const [m, s, ev, lauf] = auf(''); s.ufoT = 0; lauf(60); while (s.ufo && s.ufo.st < 2) lauf(1); const p = m.players[0], g = p.money; s._ufoAu(999, 0); soll(p.money === g + UFO.taler, 'Prämie'); lauf(500); soll(ev.some(e => e[0] === 'ufoweg'), 'UFO meldet sich nicht ab'); soll(!s.ufo && s.towers.every(t => !t.ufo), 'Absturz'); }
+  { const [m, s, , lauf] = auf(''), t = s.tower(1), o = s.tower(0); s.pilz(t, 1); let h = t.hp; s.hurt(t, 50, 0, 'kugel'); soll(Math.abs(h - t.hp - 30) < 1.1, 'Riese steckt ein: ' + (h - t.hp)); h = o.hp; s.hurt(o, 50, 1, 'kugel'); soll(Math.abs(h - o.hp - 70) < 1.1, 'Riese teilt aus: ' + (h - o.hp)); s.pilz(t, 2); soll(s.muzzle(t)[1] > s.muzzle({ ...t, gr: 0 })[1], 'Zwerg ist kleiner'); lauf(PILZ.dauer * 60 + 30); soll(t.gr === 0, 'Pilz hört nicht auf'); }
+  { const [m, s, ev, lauf] = auf(''), t = s.tower(2); s._disco(t.x, t.y - 40, 0); soll(t.tanz > 0 && m.players[0].stat.tanz === 1, 'tanzt nicht'); lauf(DISCO.dauer * 60 + 20); soll(!(t.tanz > 0), 'tanzt ewig'); }
+  { const [m, s, ev] = auf('', { cpu: 5 }), P = m.players; P[1].stars = 5; P[2].stars = 1; P[3].stars = 1; P[4].stars = 1; m.round = 1; m.nextRound(); soll(m.krone === 1 && m.narr === 0, 'Hüte: ' + m.krone + ' ' + m.narr); const n = P[0].stars, g = P[0].money; m.sim.live = true; m.sim.hurt(m.sim.tower(1), 99999, 0, 'kugel'); soll(P[0].stars === n + 2 && P[0].money >= g + 250 + KOPFGELD && m.krone === 0 && m.narr === -1 && m.roundEv[8] === 0, 'Kopfgeld'); soll(ev.some(e => e[0] === 'hut' && e[1] === 0), 'Krone wandert nicht'); }
+  // Wie oft: brav nie, ab und zu jede dritte bis zweite, volle Kanne jede Runde; erst alle durch, dann von vorn
+  const plan = w => { const m = new Match({ cpu: 1, wirbel: w }, () => {}); return Array.from({ length: 24 }, () => { m.round++; return m._regel(); }); }, v = plan(2), z = plan(1); soll(plan(0).every(r => !r) && v.every(r => REGELN[r]) && new Set(v.slice(0, 6)).size === 6 && v.every((r, i) => !i || r !== v[i - 1]), 'Reihenfolge ' + v); soll(z[0] === '' && z.filter(Boolean).length >= 8 && !/,,,,/.test(z.join()), 'ab und zu: ' + z); return res;
+})()`);
+console.log('ok  Verrücktes', JSON.stringify(irre));

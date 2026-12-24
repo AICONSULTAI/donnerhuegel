@@ -22,7 +22,7 @@ class Bot {
     if (Math.abs(me.ang - p.ang) < 0.4 && Math.abs(me.pow - p.pow) < 0.6 && me.cool <= 0 && me.frozen <= 0 && !me.air) {
       me.weapon = p.id;
       if (act.fire(p.id)) this.err = Math.max(this.L.ruhe, this.err * this.L.learn);
-      this.plan = null; this.think = this.L.react * (0.5 + Math.random());
+      this.plan = null; this.think = this.L.react * (0.5 + Math.random()) * Math.min(1, me.tempo * 1.2);
     }
   }
   _turn(me, dt) {
@@ -39,9 +39,10 @@ class Bot {
       if (s.o === me.id && s.age < 1) continue;
       if (s.k === 'flamme') { if (Math.abs(s.x - me.x) < 90 && Math.abs(s.y - me.y) < 80) danger += s.x > me.x ? -1 : 1; continue; }
       let hx = null, ht = 0;
-      tracePath(s.x, s.y, s.vx, s.vy, sim.wind, 0.05, 2.2, (x, y, t) => { if (y >= sim.terrain.at(clamp(x, 0, sim.W))) { hx = x; ht = t; return true; } return false; });
+      tracePath(s.x, s.y, s.vx, s.vy, sim.wind, 0.05, 2.2, (x, y, t) => { if (y >= sim.terrain.at(clamp(x, 0, sim.W))) { hx = x; ht = t; return true; } return false; }, sim.g);
       if (hx !== null && ht < 1.9 && Math.abs(hx - me.x) < 115) danger += hx > me.x ? -1 : 1;
     }
+    for (const h of sim.huehner) if (h.st === 2 && Math.abs(h.x + h.vx * 0.6 - me.x) < 80) danger += h.x + h.vx * 0.6 > me.x ? -1 : 1;
     if (me.y > sim.water - 26) {  // bloß weg vom Wasser
       danger += sim.terrain.at(clamp(me.x + 120, 0, sim.W)) < sim.terrain.at(clamp(me.x - 120, 0, sim.W)) ? 2 : -2;
     }
@@ -49,7 +50,7 @@ class Bot {
   }
 
   _pickTarget(sim, me) {
-    const foes = sim.towers.filter(t => t.alive && t.id !== me.id);
+    const foes = sim.foes(me);
     if (!foes.length) return null;
     // nicht alle auf einen: wen schon andere aufs Korn nehmen, der ist weniger interessant
     const crowd = t => sim.towers.filter(o => o.alive && o !== me && o.goal === t.id).length;
@@ -63,6 +64,9 @@ class Bot {
 
   _plan(sim, me, inv) {
     const t = this._pickTarget(sim, me); if (!t) return null;
+    if (sim.ufo && sim.ufo.st < 4 && Math.random() < 0.2) {   // ein UFO, das muss man versuchen
+      const u = sim.ufo, s = this._solve(sim, me, u.x + u.vx * 0.6, u.y, 1); if (s && s.miss < 60) return { id: 'kugel', ang: clamp(s.ang + (Math.random() - 0.5) * this.L.err, -30, 210), pow: clamp(s.pow + (Math.random() - 0.5) * this.L.perr, 14, 100) };
+    }
     if (t.id !== this.target || Math.abs(sim.wind - this.lastWind) > 14) this.err = Math.max(this.err, t.id !== this.target ? 1.1 : 0.7);
     this.target = me.goal = t.id; this.lastWind = sim.wind;
     const has = id => (inv[id] || 0) > 0;
@@ -83,15 +87,16 @@ class Bot {
     // direkte Linie für die Lanze?
     if (has('lanze') && Math.random() < 0.6) {
       const dy = sim.pivotY(me) - (t.y - 46), ang = (Math.atan2(dy, t.x - me.x) * 180) / Math.PI;
-      return { id: 'lanze', ang: clamp(ang + (Math.random() - 0.5) * this.err * this.L.err * 0.7, -30, 210), pow: 100 };
+      if (!this._mates(sim, me).some(o => Math.sign(o.x - me.x) === Math.sign(t.x - me.x))) return { id: 'lanze', ang: clamp(ang + (Math.random() - 0.5) * this.err * this.L.err * 0.7, -30, 210), pow: 100 };
     }
-    const pool = ['kugel', 'drilling', 'hopser', 'fass', 'maulwurf', 'brummer', 'frost', 'feuer', 'regen', 'beben', 'nase', 'luftpost', 'strudel', 'sonne'].filter(id => id === 'kugel' || has(id));
+    const eng = this._mates(sim, me).some(o => Math.abs(o.x - t.x) < 190);   // steht einer der Unseren daneben, bleibt es bei der Kugel
+    const pool = ['kugel', 'drilling', 'hopser', 'fass', 'maulwurf', 'brummer', 'frost', 'disco', 'feuer', 'regen', 'beben', 'nase', 'luftpost', 'strudel', 'sonne'].filter(id => id === 'kugel' || (has(id) && !eng));
     // teure Sachen erst, wenn man sich eingeschossen hat
     const good = this.err < 0.7;
     const id = good && pool.length > 1 && Math.random() < 0.85 ? pick(pool.slice(1)) : pool.length > 1 && Math.random() < 0.3 ? pick(pool.slice(1, 5)) : 'kugel';
     let tx = t.x + t.vx * 0.5; if (t.walking) tx += t.move * 90;
     const s = this._solve(sim, me, tx, t.y - 30, 1) || { ang: t.x > me.x ? 60 : 120, pow: 60 };
-    const e = this.err;
+    const e = this.err * (sim.regel === 'nebel' ? 1.25 : 1);   // im Nebel sehen auch Computer schlecht
     return {
       id,
       ang: clamp(s.ang + (Math.random() * 2 - 1) * this.L.err * e, -30, 210),
@@ -99,27 +104,29 @@ class Bot {
     };
   }
 
+  _mates(sim, me) { return me.team ? sim.towers.filter(o => o.alive && o !== me && o.team === me.team) : []; }
   /* Winkel durchprobieren, je Winkel die Kraft einschachteln */
   _solve(sim, me, tx, ty, vk) {
-    const right = tx > me.x; let best = null, bs = 1e9;
+    const right = tx > me.x, mates = this._mates(sim, me); let best = null, bs = 1e9;
     for (const base of [38, 47, 55, 63, 71, 79]) {
       const ang = right ? base : 180 - base, a = rad(ang), cx = Math.cos(a), cy = -Math.sin(a);
       const [mx, my] = sim.muzzle(me, ang);
-      let lo = 12, hi = 100, miss = 1e9, pow = 60, time = 0;
+      let lo = 12, hi = 100, miss = 1e9, pow = 60, time = 0, weg = false;
       for (let k = 0; k < 9; k++) {
         pow = (lo + hi) / 2; const v = ((VMAX * pow) / 100) * vk;
-        let ex = mx, et = 0, near = 1e9;
+        let ex = mx, et = 0, near = 1e9; weg = false;
         tracePath(mx, my, cx * v, cy * v, sim.wind, 0.04, 8, (x, y, tt) => {
           ex = x; et = tt;
           const d = Math.hypot(x - tx, y - ty); if (d < near) near = d;
+          if (mates.some(o => Math.abs(x - o.x) < 34 && y > o.y - 96 && y < o.y)) { weg = true; return true; }   // da steht einer von uns im Weg
           if (x < 0 || x > sim.W) return y > ty;
           return y >= sim.terrain.at(x);
-        });
+        }, sim.g);
         miss = near; time = et;
         if (near < 14) break;
         if ((ex < tx) === right) lo = pow; else hi = pow;
       }
-      const score = miss * 3 + time * 14;
+      const score = miss * 3 + time * 14 + (weg ? 900 : 0);
       if (score < bs) { bs = score; best = { ang, pow, miss }; }
     }
     return best;

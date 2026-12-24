@@ -7,7 +7,7 @@
    Jeder schickt nur seinen aktuellen Stand; was ankommen MUSS, bleibt so lange darin,
    bis es quittiert ist. Verlorene Pakete schaden deshalb nicht. */
 
-const PROTO = 4;
+const PROTO = 5;
 const CODE_CHARS = 'BCDFGHJKLMNPRSTVWXZ';
 const newCode = () => Array.from({ length: 4 }, () => CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]).join('');
 const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
@@ -100,10 +100,10 @@ class HostNet {
   }
   _sync() {
     const m = this.m;
-    const s = { c: m._cfg(), r: m.rosterRows(), p: m.phase, pe: m.cfg.multi ? Math.round(Math.max(0, Math.min(m.timer, 999)) * 1000) : 0, n: m.round };
+    const s = { c: m._cfg(), r: m.rosterRows(), tp: m.punkte, p: m.phase, pe: m.cfg.multi ? Math.round(Math.max(0, Math.min(m.timer, 999)) * 1000) : 0, n: m.round };
     if (m.phase === 'battle') { s.ro = m.roundEv; s.h = m.sim.terrain.pack(); s.live = m.sim.live && !m.sim.over ? 1 : 0; s.x = m.sim.towers.filter(t => !t.alive).map(t => [t.id, t.rx]); s.fl = Math.round(Math.max(0, m.sim.floodAt - m.sim.t)); }
     if (m.phase === 'schuss') s.b = m.best;
-    if (m.phase === 'final') { s.f = m.rang(); s.fp = m.preise(); }
+    if (m.phase === 'final') { s.f = m.rang(); s.fp = m.preise(); s.ft = m.siegteam(); }
     this.event(['sync', s]);
     // Vorräte getrennt hinterher: volle Lager plus Gelände passen nicht in ein Raum-Paket
     for (const P of this.peers.values()) { const p = P.ack === -1 && m.player(P.pid); if (p) this.event(['inv', p.id, p.money, { ...p.inv }, { ...p.equip }]); }
@@ -135,8 +135,9 @@ class HostNet {
   snapshot() {
     const s = this.m.sim; if (this.m.phase !== 'battle' || !s) return null; const I = Math.round;
     return [I(s.wind * 10), I(s.water * 10), I(this.m.tempo * 100),
-      s.towers.map(t => [t.id, I(t.x * 10), I(t.y * 10), I(t.ang * 10), I(t.pow), Math.ceil(t.hp), t.maxHp, I(t.shield), I(t.cool * 100), I(t.coolMax * 100), (t.alive && 1) | (t.air && 2) | (t.jump && 4) | (t.legs && 8) | (t.scope && 16) | (t.chute && 32) | (t.walking && 64) | (t.frozen > 0 && 128) | (t.geist && 256), I(t.steam), I(t.vx)]),
-      s.shots.map(q => [q.id, KINDS.indexOf(q.k), q.o, I(q.x), I(q.y), I(q.vx), I(q.vy)]), s.crates.map(k => [k.id, I(k.x), I(k.y), k.air ? 1 : 0])];
+      s.towers.map(t => [t.id, I(t.x * 10), I(t.y * 10), I(t.ang * 10), I(t.pow), Math.ceil(t.hp), t.maxHp, I(t.shield), I(t.cool * 100), I(t.coolMax * 100), (t.alive && 1) | (t.air && 2) | (t.jump && 4) | (t.legs && 8) | (t.scope && 16) | (t.chute && 32) | (t.walking && 64) | (t.frozen > 0 && 128) | (t.geist && 256) | (t.gr === 1 && 512) | (t.gr === 2 && 1024) | (t.tanz > 0 && 2048) | (t.ufo && 4096), I(t.steam), I(t.vx)]),
+      s.shots.map(q => [q.id, KINDS.indexOf(q.k), q.o, I(q.x), I(q.y), I(q.vx), I(q.vy)]), s.crates.map(k => [k.id, I(k.x), I(k.y), (k.air ? 1 : 0) | (k.art << 1)]),
+      s.huehner.map(h => [h.id, I(h.x), I(h.y), h.st | (h.dir < 0 ? 4 : 0)]), s.ufo ? [I(s.ufo.x), I(s.ufo.y), s.ufo.st, s.ufo.ziel] : 0];
   }
   tick(dt) {
     const now = performance.now(); for (const [, P] of this.peers) if (!P.gone && now - P.seen > 9000) { P.gone = true; if (P.pid >= 0) this.m.setConn(P.pid, false); }
@@ -162,7 +163,7 @@ class HostNet {
   }
   close() { if (this.over) return; this.over = true; this.link.send({ v: PROTO, h: 1, bye: 1, t: this.now(), e: [] }); setTimeout(() => this.link.close(), 250); }
 }
-const CLIENT_CMDS = ['fire', 'use', 'buy', 'back', 'ready', 'say'];
+const CLIENT_CMDS = ['fire', 'use', 'buy', 'back', 'ready', 'say', 'team'];
 
 /* ---------------- Mitspieler ---------------- */
 class ClientNet {
@@ -207,12 +208,14 @@ class ClientNet {
   state() {
     const rt = this.renderTime(), S = this.snaps; if (!S.length) return null; while (S.length > 2 && S[1].t <= rt) S.shift();
     const a = S[0], b = S[1] || a, u = b === a ? 0 : clamp((rt - a.t) / (b.t - a.t), 0, 1.25), A = a.s, B = b.s, over = clamp((rt - b.t) / 1000, 0, 0.15);
-    const towers = B[3].map(r => { const p = A[3].find(q => q[0] === r[0]) || r, far = Math.abs(p[1] - r[1]) > 900, k = far ? 1 : Math.min(u, 1), f = r[10]; return { id: r[0], x: lerp(p[1], r[1], k) / 10, y: lerp(p[2], r[2], k) / 10, ang: lerp(p[3], r[3], k) / 10, pow: lerp(p[4], r[4], k), hp: u < 0.99 && r[5] < p[5] ? p[5] : r[5], maxHp: r[6], shield: r[7], cool: Math.max(0, lerp(p[8] < r[8] - 5 ? r[8] : p[8], r[8], k) / 100), coolMax: r[9] / 100 || 1, alive: u < 0.99 ? !!(p[10] & 1) : !!(f & 1), geist: !!(f & 256), air: !!(f & 2), jump: !!(f & 4), legs: !!(f & 8), scope: !!(f & 16), chute: !!(f & 32), walking: !!(f & 64), frozen: f & 128 ? 1 : 0, steam: r[11], vx: r[12] }; });
+    const towers = B[3].map(r => { const p = A[3].find(q => q[0] === r[0]) || r, far = Math.abs(p[1] - r[1]) > 900, k = far ? 1 : Math.min(u, 1), f = r[10]; return { id: r[0], x: lerp(p[1], r[1], k) / 10, y: lerp(p[2], r[2], k) / 10, ang: lerp(p[3], r[3], k) / 10, pow: lerp(p[4], r[4], k), hp: u < 0.99 && r[5] < p[5] ? p[5] : r[5], maxHp: r[6], shield: r[7], cool: Math.max(0, lerp(p[8] < r[8] - 5 ? r[8] : p[8], r[8], k) / 100), coolMax: r[9] / 100 || 1, alive: u < 0.99 ? !!(p[10] & 1) : !!(f & 1), geist: !!(f & 256), air: !!(f & 2), jump: !!(f & 4), legs: !!(f & 8), scope: !!(f & 16), chute: !!(f & 32), walking: !!(f & 64), frozen: f & 128 ? 1 : 0, gr: f & 512 ? 1 : f & 1024 ? 2 : 0, tanz: f & 2048 ? 1 : 0, ufo: !!(f & 4096), steam: r[11], vx: r[12] }; });
     const shots = [], later = new Map(B[4].map(r => [r[0], r]));
     for (const r of A[4]) { const n = later.get(r[0]); if (n) { shots.push({ id: r[0], k: KINDS[r[1]], o: r[2], x: lerp(r[3], n[3], u), y: lerp(r[4], n[4], u), vx: n[5], vy: n[6] }); later.delete(r[0]); } else { const d = Math.max(0, rt - a.t) / 1000; if (d < 0.06) shots.push({ id: r[0], k: KINDS[r[1]], o: r[2], x: r[3] + r[5] * d, y: r[4] + r[6] * d, vx: r[5], vy: r[6] }); } }
     if (b !== a) for (const r of later.values()) if (u > 0.5) { const d = (rt - b.t) / 1000; shots.push({ id: r[0], k: KINDS[r[1]], o: r[2], x: r[3] + r[5] * d, y: r[4] + r[6] * d, vx: r[5], vy: r[6] }); }
-    void over; const crates = B[5].map(r => { const p = A[5].find(q => q[0] === r[0]) || r; return { id: r[0], x: lerp(p[1], r[1], u), y: lerp(p[2], r[2], u), air: !!r[3] }; });
-    return { towers, shots, crates, wind: lerp(A[0], B[0], u) / 10, water: lerp(A[1], B[1], u) / 10, ts: B[2] / 100, phase: 'battle' };
+    void over; const crates = B[5].map(r => { const p = A[5].find(q => q[0] === r[0]) || r; return { id: r[0], x: lerp(p[1], r[1], u), y: lerp(p[2], r[2], u), air: !!(r[3] & 1), art: r[3] >> 1 }; });
+    const huehner = B[6].map(r => { const p = A[6].find(q => q[0] === r[0]) || r; return { id: r[0], x: lerp(p[1], r[1], u), y: lerp(p[2], r[2], u), st: r[3] & 3, dir: r[3] & 4 ? -1 : 1 }; });
+    const V = B[7], v0 = A[7] || V, ufo = V ? { x: lerp(v0[0], V[0], u), y: lerp(v0[1], V[1], u), st: V[2], ziel: V[3] } : null;
+    return { towers, shots, crates, huehner, ufo, wind: lerp(A[0], B[0], u) / 10, water: lerp(A[1], B[1], u) / 10, ts: B[2] / 100, phase: 'battle' };
   }
   close() { this.link.close(); }
 }

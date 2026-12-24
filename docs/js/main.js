@@ -6,7 +6,7 @@ class HostSource {
   attach(link) { this.net = new HostNet(link, this.match); }
   update(dt) { for (let i = 0; i < this.speed; i++) this.match.tick(dt); this.net && this.net.tick(dt); }
   take() { const q = this.q; this.q = []; return q; }
-  state() { const s = this.match.sim; return s && { towers: s.towers, shots: s.shots, crates: s.crates, wind: s.wind, water: s.water, ts: this.match.paused ? 0 : this.match.tempo * this.speed, phase: this.match.phase }; }
+  state() { const s = this.match.sim; return s && { towers: s.towers, shots: s.shots, crates: s.crates, huehner: s.huehner, ufo: s.ufo, wind: s.wind, water: s.water, ts: this.match.paused ? 0 : this.match.tempo * this.speed, phase: this.match.phase }; }
   input(pid, i) { this.match.input(pid, i); }
   cmd(pid, ...a) { this.match.cmd(pid, ...a); }
   close() { this.net && this.net.close(); }
@@ -31,7 +31,7 @@ class App {
   constructor() {
     this.audio = new Sound(); this.view = new View($('#buehne'), this.audio); this.model = new Model(); this.film = new Film();
     this.me = { name: pick(HUMAN_NAMES), color: (Math.random() * COLORS.length) | 0, design: (Math.random() * DESIGNS.length) | 0, ...Store.get('ich', {}) };
-    this.opts = { cpu: 3, level: 0, hp: LEBEN0, rounds: 5, biome: 'zufall', ...Store.get('opts', {}) }; this.opts.raum = { cpu: 1, level: 1, hp: LEBEN0, rounds: 5, biome: 'zufall', ...this.opts.raum };
+    this.opts = { cpu: 3, level: 0, hp: LEBEN0, rounds: 5, biome: 'zufall', teams: 0, wirbel: 1, ...Store.get('opts', {}) }; this.opts.raum = { cpu: 1, level: 1, hp: LEBEN0, rounds: 5, biome: 'zufall', teams: 0, wirbel: 1, ...this.opts.raum };
     this.me.uid = this._uid(); this.uids = [this.me.uid]; this.seats = []; this.dead = new Set(); this.keys = new Set(); this.zielT = 0; this.wahl = { tempo: 1, links: false, vib: true, ...Store.get('wahl', {}) }; this.watch = false; this.code = ''; this.shareUrl = ''; this.shareHint = '';
     this.ui = new UI(this); this.view.onHurt = n => this.buzz(clamp(n * 3, 20, 120));
     this._input(); this.demo(); this.ui.show('titel');
@@ -195,7 +195,7 @@ class App {
   }
   /* Das Rohr zeigt dorthin, wo Maus oder Finger sind */
   aimAt(s, x, y) {
-    const t = this.towers?.find(q => q.id === s.pid); if (!t) return; const v = this.view; if (!t.alive) { s.ziel = clamp((x - v.ox) / v.cam.s, 0, v.W); return; } const [a, b] = v.toScreen(t.x, t.y - PIVOT - v._v(t.id).lift), dx = x - a, dy = b - y; if (dx * dx + dy * dy < 400) return;
+    const t = this.towers?.find(q => q.id === s.pid); if (!t) return; const v = this.view; if (!t.alive) { s.ziel = clamp((x - v.ox) / v.cam.s, 0, v.W); return; } const [a, b] = v.toScreen(t.x, v.rohr(t)), dx = x - a, dy = b - y; if (dx * dx + dy * dy < 400) return;
     let w = (Math.atan2(dy, dx) * 180) / Math.PI; if (w < -90) w += 360; w = clamp(w, -30, 210); s.aimed += Math.abs(w - s.ang); s.ang = w; this.zielT = performance.now() + 500; s.show = this.zielT + 300;
   }
   /* Ausgeschieden und allein: vorspulen */
@@ -213,10 +213,15 @@ class App {
       case 'amm': { const s = this.seats.find(q => q.pid === ev[1]); if (s) { if (ev[3] <= 0 && s.weapon === ev[2]) s.weapon = 'kugel'; ui.arms(); } break; }
       case 'round': this.film.start(ev); this.dead.clear(); if (this.src.speed) this.src.speed = 1; for (const s of this.seats) s.init = true; break;
       case 'phase': this.enter(ev[1]); break;
-      case 'go': ui.say('Feuer frei!', '', 900); this.audio.play('go'); ui.floodT = performance.now() + ev[1] * 1000; break;
+      case 'go': ui.say('Feuer frei!', '', 900); this.audio.play(m.regel === 'huehner' ? 'hahn' : 'go'); ui.floodT = performance.now() + ev[1] * 1000; { const k = m.player(m.krone); if (k) ui.toast(isMine(k.id) ? `Du trägst die Krone. Wer dich abschießt, kriegt ${KOPFGELD} Taler Kopfgeld.` : `Kopfgeld: ${KOPFGELD} Taler und ein Extrastern für den Abschuss von ${k.name}.`, 4200); } break;
+      case 'hut': if (isMine(ev[1])) ui.toast('Du hast dir die Krone geholt! Jetzt wollen alle dein Kopfgeld.', 3200); break;
+      case 'ufo': ui.say('Ein UFO!', `Hol es runter: ${UFO.taler} Taler.`, 1900, true); break;
+      case 'strahl': if (isMine(ev[1])) { ui.say('Entführt!', 'Festhalten.', 1600, true); this.buzz(90); } break;
+      case 'ufoweg': { const p = m.player(ev[1]); if (p) ui.toast(isMine(p.id) ? `UFO abgeschossen! +${UFO.taler} Taler` : `${p.name} holt das UFO vom Himmel.`, 2600); break; }
+      case 'gross': if (isMine(ev[1]) && ev[2]) ui.toast(ev[2] === 1 ? 'Riesenpilz! Du steckst mehr ein und haust härter zu.' : 'Zwergenpilz! Du bist flink und kaum zu treffen.', 2800); break;
       case 'flood': ui.floodT = 0; $('#uhr').textContent = 'Die Flut steigt'; $('#uhr').classList.add('flut'); ui.say('Die Flut steigt!', 'Ab nach oben.', 1800, true); break;
-      case 'die': { this.dead.add(ev[1]); ui.chips(); const k = m.player(ev[2]); if (isMine(ev[2]) && ev[1] !== ev[2]) { ui.say('Volltreffer!', `${m.player(ev[1])?.name || 'Gegner'} ist Schutt.`, 1500, true); this.buzz(60); } else if (isMine(ev[1])) ui.say('Autsch!', `${ev[3] === 'wasser' ? 'Dein Turm ist baden gegangen.' : k && k.id !== ev[1] ? `${ev[3] === 'spuk' ? 'Der Geist von ' : ''}${k.name} hat dich erwischt.` : 'Das warst du selbst.'} Jetzt spukst du!`, 2600, true); break; }
-      case 'end': { const w = m.player(ev[1]), mine = w && isMine(w.id); m.lastRows = Object.fromEntries(ev[2].map(r => [r[0], r])); const r = this.seats.length === 1 && m.lastRows[this.seats[0].pid]; if (this.src.speed) this.src.speed = 1; ui.floodT = 0; $('#uhr').textContent = ''; setTimeout(() => { if (this.phase === 'battle' && m.last) { ui.shout(!w ? 'Alle Schutt!' : mine && this.seats.length === 1 ? 'Runde gewonnen!' : `${w.name} gewinnt!`, r ? `+${taler(r[3])} Taler für dich` : '', true); this.audio.play(mine || !this.seats.length ? 'win' : 'lose'); } }, 1100); break; }
+      case 'die': { this.dead.add(ev[1]); ui.chips(); const k = m.player(ev[2]), d = m.player(ev[1]), eigen = k && d && k !== d && k.team > 0 && k.team === d.team; if (isMine(ev[2]) && ev[1] !== ev[2] && !isMine(ev[1])) { if (eigen) ui.say('Ups!', `${d.name} war in deinem Team.`, 1900, true); else ui.say('Volltreffer!', `${d?.name || 'Gegner'} ist Schutt.`, 1500, true); this.buzz(60); } else if (isMine(ev[1])) ui.say('Autsch!', `${ev[3] === 'wasser' ? 'Dein Turm ist baden gegangen.' : ev[3] === 'huhn' ? `${k && k.id !== ev[1] ? k.name + ' hat dich mit einem Huhn' : 'Ein Huhn hat dich'} erwischt.` : ev[3] === 'meteor' ? 'Ein Meteorit hat dich erwischt.' : eigen ? `${k.name} aus deinem Team war’s.` : k && k.id !== ev[1] ? `${ev[3] === 'spuk' ? 'Der Geist von ' : ''}${k.name} hat dich erwischt.` : k ? 'Das warst du selbst.' : 'Das war Pech.'} Jetzt spukst du!`, 2600, true); break; }
+      case 'end': { const w = m.player(ev[1]), T = m.last.team, mine = T ? this.seats.some(s => m.player(s.pid)?.team === T) : w && isMine(w.id); m.lastRows = Object.fromEntries(ev[2].map(r => [r[0], r])); const r = this.seats.length === 1 && m.lastRows[this.seats[0].pid]; if (this.src.speed) this.src.speed = 1; ui.floodT = 0; $('#uhr').textContent = ''; setTimeout(() => { if (this.phase === 'battle' && m.last) { const stand = m.cfg.teams ? `${teamName(m.cfg.teams, 1)} ${m.punkte[1]} : ${m.punkte[2]} ${teamName(m.cfg.teams, 2)}` : ''; ui.shout(T ? `Team ${teamName(m.cfg.teams, T)} gewinnt!` : !w ? 'Alle Schutt!' : mine && this.seats.length === 1 ? 'Runde gewonnen!' : `${w.name} gewinnt!`, [stand, r ? `+${taler(r[3])} Taler für dich` : ''].filter(Boolean).join(' · '), true); this.audio.play(mine || !this.seats.length ? 'win' : 'lose'); } }, 1100); break; }
     }
   }
   enter(phase) {
@@ -238,7 +243,7 @@ class App {
     if (!S || !S.towers) return; const battle = this.phase === 'battle' && !this.bg, aim = {}; let show = false; if (battle && this.model.live && this.ui.floodT) this.ui.floodT -= dt * 1000 * ((S.ts ?? 1) - 1);   // Pause, Zeitlupe und Zeitraffer gelten auch für die Uhr
     this.towers = battle ? S.towers : null; if (this.finger && this.seats[0] && !this.ui.blocked) this.aimAt(this.seats[0], ...this.finger);   // auch wenn sich Bild oder Turm bewegen
     if (battle) for (const s of this.seats) { this._seatFrame(s, S, dt, now); if (this.model.live || this.model.phaseEnd) aim[s.pid] = s; if (s.held || s.show > now) show = true; }
-    this.view.frame(this.src?.match?.paused ? 0.0001 : dt, S, { meIds: battle ? this.seats.map(s => s.pid) : [], aim: battle && !this.model.last ? aim : null, dragging: show, still: now < this.zielT, plain: !!this.bg || this.phase === 'final' || this.phase === 'shop' });
+    this.view.frame(this.src?.match?.paused ? 0.0001 : dt, S, { meIds: battle ? this.seats.map(s => s.pid) : [], aim: battle && !this.model.last ? aim : null, dragging: show, still: now < this.zielT, art: this.bg ? 0 : this.model.cfg.teams || 0, plain: !!this.bg || this.phase === 'final' || this.phase === 'shop' });
     if (battle) this.ui.frame(S); else if (this.phase === 'shop') this.ui.shopFrame();
   }
 }

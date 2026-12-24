@@ -15,6 +15,7 @@ const ITEMS = {
   maulwurf:  { n: 'Maulwurf',      g: 'schuss', price: 300,  pack: 5, reload: 2.8, r: 108, d: 26, txt: 'Bohrt sich ein und sprengt den Boden unter den Füßen weg.' },
   brummer:   { n: 'Brummer',       g: 'schuss', price: 350,  pack: 5, reload: 3.0, r: 96,  d: 36, txt: 'Großer Krater, großer Ärger.' },
   frost:     { n: 'Eisblume',      g: 'schuss', price: 350,  pack: 3, reload: 2.9, r: 96,  d: 10, txt: 'Friert Türme vier Sekunden lang ein.' },
+  disco:     { n: 'Discokugel',    g: 'schuss', price: 400,  pack: 3, reload: 3.0, r: 44,  d: 10, txt: 'Tanzzwang! Wer danebensteht, hüpft fünf Sekunden lang und zielt daneben.' },
   feuer:     { n: 'Drachenöl',     g: 'schuss', price: 400,  pack: 3, reload: 3.1, r: 30,  d: 8,  txt: 'Brennendes Öl, das bergab läuft.' },
   regen:     { n: 'Kronenregen',   g: 'schuss', price: 450,  pack: 3, reload: 3.4, r: 46,  d: 14, txt: 'Zerplatzt am höchsten Punkt in sieben Bomben.' },
   beben:     { n: 'Paukenschlag',  g: 'schuss', price: 450,  pack: 3, reload: 3.1, r: 56,  d: 15, txt: 'Eine Bodenwelle schleudert alle in die Luft.' },
@@ -43,6 +44,25 @@ const FIREABLE = ITEM_IDS.filter(id => ITEMS[id].reload);
 /* Wer raus ist, spukt weiter: kleine Bomben, und ab und zu dreht der Geist den Wind.
    wind/start: Sekunden, bis der Wind wieder bzw. zum ersten Mal gedreht werden kann */
 const SPUK = { n: 'Geisterbombe', reload: 3.4, r: 30, d: 9, wind: 14, start: 5 };
+/* Verrückte Runden: eine Sonderregel gilt für alle, bis die Runde vorbei ist */
+const REGELN = {
+  mond:    { n: 'Mondschwere',      txt: 'Alles fliegt doppelt so weit. Nimm weniger Kraft!' },
+  meteor:  { n: 'Meteoritenregen',  txt: 'Kopf einziehen, es regnet Steine.' },
+  nebel:   { n: 'Nebelsuppe',       txt: 'Du siehst nur dich selbst und alles, was leuchtet.' },
+  orkan:   { n: 'Orkan',            txt: 'Der Wind bläst fast dreimal so stark und dreht dauernd.' },
+  flummi:  { n: 'Flummi-Runde',     txt: 'Jede Kugel springt erst zweimal auf, dann knallt sie.' },
+  huehner: { n: 'Hühnerhof',        txt: 'Überall Hühner. Jedes davon explodiert.' },
+};
+const WIRBEL = [[0, 'Brav'], [1, 'Ab und zu'], [2, 'Volle Kanne']];   // wie oft es verrückt wird: Sonderregeln, Hühner, UFO
+/* Riesen stecken mehr ein und teilen mehr aus, Zwerge trifft man kaum. [Größe, Schaden an ihnen, Schaden durch sie, Tempo] */
+const WUCHS = [[1, 1, 1, 1], [1.5, 0.6, 1.4, 1], [0.6, 1, 1, 1.6]], PILZ = { n: ['', 'Riesenpilz', 'Zwergenpilz'], dauer: 18 };
+const HUHN = { n: 'Huhn', r: 42, d: 17 }, DISCO = { r: 165, dauer: 5 }, METEOR = { r: 46, d: 20 }, UFO = { lp: 40, taler: 500 };
+/* Kopfgeld auf den Führenden, dazu gibt es einen Extrastern */
+const KOPFGELD = 400;
+/* Teams: 0 = keins. Wer in der Unterzahl ist, bekommt mehr Leben. mate: so viel Schaden kommt bei eigenen Leuten an */
+const TEAMS = [null, { c: '#ffb02e', z: '☁' }, { c: '#46c4ff', z: '⚡' }], MATE = 0.25;
+const TEAMART = [[0, 'Jeder gegen jeden'], [1, 'Zwei Teams'], [2, 'Alle gegen Computer']];
+const teamName = (art, t) => (t ? (art === 2 ? ['', 'Mensch', 'Blech'] : ['', 'Donner', 'Blitz'])[t] : '');
 const SHOP_GROUPS = [
   ['gang', 'Bewegung', 'Stellung wechseln statt einstecken'],
   ['schuss', 'Geschosse', 'Was es krachen lässt'],
@@ -52,7 +72,7 @@ const SHOP_GROUPS = [
 
 /* Alles, was als Objekt durch die Luft fliegt oder am Boden liegt */
 const KINDS = ['kugel', 'drilling', 'hopser', 'fass', 'maulwurf', 'brummer', 'frost', 'feuer', 'regen', 'tropfen',
-  'beben', 'nase', 'luftpost', 'paket', 'strudel', 'sonne', 'portal', 'wall', 'flamme', 'spuk'];
+  'beben', 'nase', 'luftpost', 'paket', 'strudel', 'sonne', 'portal', 'wall', 'flamme', 'spuk', 'disco', 'meteor'];
 
 const EMOTES = ['Daneben!', 'Autsch!', 'Na warte …', 'Hihi!', 'Sitzt!', 'Prost!'];
 

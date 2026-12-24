@@ -87,10 +87,12 @@ class UI {
   }
   fields(o, set, multi) {
     return [
+      this.choice('Wer gegen wen', TEAMART.map(([v, n]) => [v, v === 2 && !multi ? 'Alle gegen dich' : n]), () => o.teams, v => set('teams', v)),
       this.choice(multi ? 'Computergegner dazu' : 'Gegner', (multi ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5]).map(n => [n, String(n)]), () => o.cpu, v => set('cpu', v)),
       this.choice('Können der Computer', LEVELS.map((l, i) => [i, l.n]), () => o.level, v => set('level', v)),
       this.choice('Leben der Türme', LEBEN, () => o.hp, v => set('hp', v)),
       this.choice('Runden', [3, 5, 8, 12].map(n => [n, String(n)]), () => o.rounds, v => set('rounds', v)),
+      this.choice('Verrücktheit', WIRBEL, () => o.wirbel, v => set('wirbel', v)),
       this.choice('Landschaft', [['zufall', 'Wechselnd'], ...BIOME_IDS.map(b => [b, BIOMES[b].n])], () => o.biome, v => set('biome', v)),
     ];
   }
@@ -149,7 +151,12 @@ class UI {
       li('kuppel', 'Schutzkuppel und Flickzeug wirken sofort, wenn du sie antippst.'),
       li('maulwurf', 'Wo gegraben wird, rutscht der Hügel nach. Wer ins Wasser fällt, ist raus. Dauert es zu lange, steigt die Flut.'),
       li('spuk', 'Wer raus ist, spukt weiter: Als Geist wirfst du kleine Bomben und drehst den Wind. Das bringt Taler, aber keine Sterne.'),
-      li('brummer', 'Treffer bringen Taler. Zwischen den Runden rüstest du im Zeughaus auf. Abschuss: 1 Stern, Rundensieg: 3 Sterne.')),
+      li('disco', 'Ab und zu wird eine Runde verrückt: Mondschwere, Meteoriten, Nebel, Orkan, Flummis oder ein Hühnerhof. Was gilt, steht vor dem Start da.'),
+      li('huhn', 'Hühner fliegen gackernd davon, wenn es neben ihnen knallt oder dein Turm sie anrempelt. Wo sie landen, knallt es noch mal.'),
+      li('ufo', `Das UFO entführt Türme und lässt sie irgendwo fallen. Wer es abschießt, kriegt ${UFO.taler} Taler.`),
+      li('riese', 'Rote Pilze machen dich zum Riesen: Du steckst mehr ein und haust härter zu. Blaue machen dich winzig und flink.'),
+      li('krone', `Wer führt, trägt die Krone. Der Abschuss bringt ${KOPFGELD} Taler und einen Extrastern. Wer hinten liegt, trägt die Narrenkappe und bekommt die meisten Kisten.`),
+      li('brummer', 'Treffer bringen Taler. Zwischen den Runden rüstest du im Zeughaus auf. Abschuss: 1 Stern, Rundensieg: 3 Sterne, im Team 2 für jeden.')),
     TOUCH ? null : el('div', { class: 'tastenliste' }, key('Zielen', 'Maus', K('left'), K('right')), key('Feuer', 'Maustaste', K('fire')), key('Waffe', 'Mausrad', K('prev'), K('next')), key('Laufen', K('walkL'), K('walkR')), key('Fein zielen und laden', K('fine')), key('Schutzkuppel', K('kuppel')), key('Flickzeug', K('flicken'))),
     IOS && !inArtifact() && !navigator.standalone ? el('p', { class: 'merk' }, 'Auf dem iPhone läuft das Spiel im Vollbild, wenn du es über „Teilen“ zum Home-Bildschirm hinzufügst.') : null,
     el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Alles klar'))].filter(Boolean), back);
@@ -163,6 +170,9 @@ class UI {
       full, el('button', { class: 'btn', onclick: () => { this.onClose = null; this.help(() => app.pause(false)); } }, 'So geht’s'),
       el('button', { class: 'btn rot', onclick: () => { this.close(); app.home(); } }, 'Spiel verlassen'))].filter(Boolean), () => app.pause(false));
   }
+  /* Teamzeichen als Bild, z. B. vor Namen */
+  marke(team, px = 22) { const r = Math.min(3, Math.max(2, devicePixelRatio || 1)), k = makeCanvas(px * r, px * r), c = k.getContext('2d'); c.scale(r, r); c.translate(px / 2, px / 2); Art.teamMarke(c, this.model.cfg.teams, team, px * 0.4); k.style.width = k.style.height = px + 'px'; k.className = 'marke'; k.setAttribute('aria-hidden', 'true'); return k; }
+  punktestand() { const m = this.model, n = t => el('span', { style: { '--t': TEAMS[t].c } }, this.marke(t), teamName(m.cfg.teams, t)); return el('div', { class: 'punkte', role: 'img', 'aria-label': `Team ${teamName(m.cfg.teams, 1)} ${m.punkte[1]}, Team ${teamName(m.cfg.teams, 2)} ${m.punkte[2]}` }, n(1), el('b', {}, `${m.punkte[1]} : ${m.punkte[2]}`), n(2)); }
   stop(text) { this.dialog([el('h2', {}, 'Verbindung zu Ende'), el('p', {}, text), el('div', { class: 'reihe' }, el('button', { class: 'btn rot', onclick: () => this.close() }, 'Zum Anfang'))]); }
   toast(t, ms = 3600) { const m = $('#meldung'); m.textContent = t; m.classList.add('da'); clearTimeout(this.toastT); this.toastT = setTimeout(() => m.classList.remove('da'), ms); }
 
@@ -179,21 +189,21 @@ class UI {
       else w.append(el('div', { class: 'feld' }, el('label', {}, 'Deine Steuerung'), TOUCH ? 'Zum Zielen auf dem Bild ziehen. Roten Knopf halten lädt, loslassen schießt. Über die Waffen wischen wechselt sie.' : `Das Rohr folgt der Maus. Maustaste oder ${Keys.of('solo', 'fire')} halten lädt, loslassen schießt. Das Mausrad wechselt die Waffe, ${Keys.of('solo', 'walkL')} und ${Keys.of('solo', 'walkR')} laufen.`), el('button', { class: 'btn', onclick: () => this.settings() }, 'Steuerung einstellen'));
       $('#lobbyStart').hidden = !host;
     }
-    const mine = app.uids, rows = m.players.map(p => {
-      const me = mine.includes(p.uid); return el('li', {}, Art.portrait(p.design, p.color, 42), el('span', {}, p.name), me ? el('button', { class: 'btn klein', style: { 'margin-left': 'auto' }, onclick: () => this.profile(m.players.filter(q => q.uid !== p.uid && q.ai < 0).map(q => q.color)) }, 'Ändern') : el('small', {}, p.ai >= 0 ? `Computer, ${LEVELS[p.ai].n}` : 'ist da'));
-    });
+    const mine = app.uids, art = m.cfg.teams || 0, zeile = p => {
+      const me = mine.includes(p.uid), wechsel = art === 1 && (me || (host && p.ai < 0)) ? el('button', { class: 'btn klein seite', title: 'Seite wechseln', 'aria-label': `${p.name}: Seite wechseln`, onclick: () => { app.audio.play('click'); app.src.cmd(p.id, 'team'); } }, '⇅') : null; return el('li', { style: p.team ? { '--t': TEAMS[p.team].c } : {}, class: p.team ? 'team' : null }, Art.portrait(p.design, p.color, 42), el('span', {}, p.name), me ? el('button', { class: 'btn klein', style: { 'margin-left': 'auto' }, onclick: () => this.profile(m.players.filter(q => q.uid !== p.uid && q.ai < 0).map(q => q.color)) }, 'Ändern') : el('small', {}, p.ai >= 0 ? `Computer, ${LEVELS[p.ai].n}` : 'ist da'), wechsel);
+    }, rows = art ? [1, 2].flatMap(t => [el('li', { class: 'seitenkopf', style: { '--t': TEAMS[t].c } }, this.marke(t, 26), `Team ${teamName(art, t)}`), ...m.players.filter(p => p.team === t).map(zeile)]) : m.players.map(zeile);
     $('#spieler').replaceChildren(...rows, ...(m.players.length < 6 && host ? [el('li', { class: 'frei' }, 'Hier ist noch Platz')] : []));
     const humans = m.players.filter(p => p.ai < 0).length; $('#lobbyStart').disabled = m.players.length < 2;
     $('#lobbyHinweis').textContent = host ? (m.players.length < 2 ? 'Es fehlt noch ein Gegner.' : humans < 2 ? 'Du kannst auch schon gegen die Computer anfangen. Wer später kommt, steigt ein.' : `${humans} Leute sind dabei.`) : app.src?.net?.host ? (m.players.length ? 'Gleich geht’s los. Der Gastgeber startet.' : 'Verbunden.') : 'Suche den Raum …';
   }
 
   /* ------------------------------------------------------- Gefecht --- */
-  battle() { if (this.screen !== 'hud') this.show('hud'); this.count = 0; this.floodT = 0; this.duo = this.app.seats.length > 1; $('#uhr').classList.remove('flut'); $('#uhr').textContent = ''; $('#duo').hidden = !this.duo; $('#ansage').classList.remove('klein'); this.chips(); this.arms(); this.resize(); }
+  battle() { if (this.screen !== 'hud') this.show('hud'); this.count = 0; this.floodT = 0; this.duo = this.app.seats.length > 1; $('#uhr').classList.remove('flut'); $('#uhr').textContent = ''; $('#regel').textContent = REGELN[this.model.regel]?.n || ''; $('#duo').hidden = !this.duo; $('#ansage').classList.remove('klein'); this.chips(); this.arms(); this.resize(); }
   resize() { const v = this.app.view, own = this.screen === 'hud' && this.app.seats.length; v.inset = this.screen === 'titel' ? (v.portrait ? (innerHeight - $('#menu').getBoundingClientRect().top + 14) / 0.62 : innerHeight < 560 ? 120 : 110) : !own ? 0 : v.portrait ? 330 : innerHeight < 560 ? 58 : 82; $('#drehen').hidden = !(this.screen === 'hud' && v.portrait && innerWidth < 700 && !Store.get('drehen', 0)); $('#hud').classList.toggle('dreh', !$('#drehen').hidden); $('#hud').classList.toggle('links', TOUCH && !!this.app.wahl?.links); if (own && !this.duo && $('#waffen').children.length) { this.arms(); const b = $('#waffen [aria-selected=true]'); if (b) { this.rollT = performance.now() + 400; $('#waffen').scrollLeft = this._mid(b); } } }
   chips() {
     // Köpfe statt Namen: die Namen stehen schon über den Türmen. Der Balken zeigt das Leben, auch von Türmen außerhalb des Bildes.
     const m = this.model, dead = this.app.dead; this.bars = new Map();
-    $('#chips').replaceChildren(...m.players.map(p => { const bar = el('i'); this.bars.set(p.id, { bar, v: -1 }); return el('div', { class: `kopf${dead.has(p.id) ? ' tot' : ''}${this.app.uids.includes(p.uid) ? ' ich' : ''}${p.conn ? '' : ' weg'}`, role: 'img', 'aria-label': `${p.name}${dead.has(p.id) ? ', Schutt' : ''}${p.conn ? '' : ', gerade weg'}, ${p.stars} Sterne`, style: { '--c': COLORS[p.color].c } }, el('span', {}, Art.portrait(p.design, p.color, 58)), el('u', {}, bar), p.stars ? el('b', {}, String(p.stars)) : null); })); this.boxT = 0;
+    $('#chips').replaceChildren(...[...m.players].sort((a, b) => a.team - b.team).map((p, i, l) => { const bar = el('i'); this.bars.set(p.id, { bar, v: -1 }); return el('div', { class: `kopf${p.team ? ' team' : ''}${i && l[i - 1].team !== p.team ? ' luecke' : ''}${dead.has(p.id) ? ' tot' : ''}${this.app.uids.includes(p.uid) ? ' ich' : ''}${p.conn ? '' : ' weg'}`, role: 'img', 'aria-label': `${p.name}${p.team ? `, Team ${teamName(m.cfg.teams, p.team)}` : ''}${dead.has(p.id) ? ', Schutt' : ''}${p.conn ? '' : ', gerade weg'}, ${p.stars} Sterne`, style: { '--c': COLORS[p.color].c, '--t': p.team ? TEAMS[p.team].c : '' } }, el('span', {}, Art.portrait(p.design, p.color, 58)), el('u', {}, bar), p.stars ? el('b', {}, String(p.stars)) : null); })); this.boxT = 0;
   }
   /* Waffenleiste neu aufbauen (nur wenn sich der Vorrat ändert) */
   arms() {
@@ -254,13 +264,13 @@ class UI {
   heads(S, now) {
     for (const t of S.towers) { const b = this.bars?.get(t.id), v = t.alive ? Math.ceil(clamp(t.hp / t.maxHp, 0, 1) * 20) * 5 : 0; if (b && b.v !== v) { b.v = v; b.bar.style.width = v + '%'; b.bar.classList.toggle('knapp', v <= 35); } }
     if (now < this.boxT) return; this.boxT = now + 150; const v = this.app.view, s = v.cam.s;
-    for (const id of ['#chips', '#mitte']) { const e = $(id), r = e.getBoundingClientRect(), hit = S.towers.some(t => { if (!t.alive) return false; const [x, y] = v.toScreen(t.x, t.y), w = Math.max(34, 42 * s); return x + w > r.left && x - w < r.right && y > r.top && y - 185 * s < r.bottom + 4; }); e.classList.toggle('blass', hit); }
+    for (const id of ['#chips', '#mitte']) { const e = $(id), r = e.getBoundingClientRect(), tag = id === '#mitte' && $('#regel').getBoundingClientRect(), unten = Math.max(r.bottom, tag ? tag.bottom : 0), hit = S.towers.some(t => { if (!t.alive) return false; const [x, y] = v.toScreen(t.x, t.y), w = Math.max(34, 42 * s); return x + w > r.left && x - w < r.right && y > r.top && y - 185 * s < unten + 4; }); e.classList.toggle('blass', hit); }
   }
   /* einmal je Bild */
   frame(S) {
     if (this.screen !== 'hud' || !S) return; const app = this.app, m = this.model, now = performance.now(); this.heads(S, now);
     // Einzählen
-    if (!m.live && m.phaseEnd && !m.last && app.phase === 'battle') { const n = clamp(Math.ceil((m.phaseEnd - now) / 1000 - 0.4), 1, 3); if (n !== this.count) { this.count = n; this.shout(String(n), `Runde ${m.round} von ${m.cfg.rounds}: ${app.view.B.n}`); app.audio.play('count'); } }
+    if (!m.live && m.phaseEnd && !m.last && app.phase === 'battle') { const rest = (m.phaseEnd - now) / 1000 - 0.4, R = REGELN[m.regel], n = R && rest > 3 ? 4 : clamp(Math.ceil(rest), 1, 3); if (n !== this.count) { this.count = n; if (n > 3) this.shout(`${R.n}!`, R.txt, true); else this.shout(String(n), `Runde ${m.round} von ${m.cfg.rounds}: ${R ? R.n : app.view.B.n}`); app.audio.play(n > 3 ? 'regel' : 'count'); } }
     const w = Math.round(S.wind); if (w !== this.windV) { this.windV = w; $('#wind').style.setProperty('--w', clamp(w * 0.85, -50, 50)); $('#wind b').textContent = Math.abs(w) < 3 ? 'still' : w < 0 ? `← ${-w}` : `${w} →`; $('#wind').setAttribute('aria-label', `Wind ${Math.abs(w)} nach ${w < 0 ? 'links' : 'rechts'}`); }
     if (this.floodT && m.live) { const s = Math.ceil((this.floodT - now) / 1000), t = s > 0 && s <= 20 ? `Flut in ${s}` : ''; if (t !== this.clockV && s > 0) { this.clockV = t; $('#uhr').textContent = t; } }
     const s = app.seats[0], t = s && S.towers.find(q => q.id === s.pid), on = !!(t && t.alive && m.live), spukt = !!app.geist(s), raus = app.seats.length > 0 && app.seats.every(q => app.dead.has(q.pid)) && m.live;
@@ -297,8 +307,8 @@ class UI {
   /* ----------------------------------------------- Schuss der Runde --- */
   schuss(b, film) {
     this.show('schuss'); const m = this.model, app = this.app, p = b && m.player(b.o); $('#schuss').classList.toggle('ohne', !film); $('#schussWeiter').hidden = !app.seats.length && !app.isHost; $('#schussWeiter').disabled = false; $('#schussWeiter').textContent = 'Weiter'; if (!p) return;
-    const was = b.dumm ? [b.dumm > 1 ? 'schießt sich selbst vom Hügel' : 'trifft sich selbst', `${b.selbst} Schaden`] : [b.id === 'spuk' ? 'aus dem Jenseits' : b.tot > 1 ? 'räumt gleich doppelt ab' : '', `${b.dmg} Schaden`, b.tot ? mal(b.tot, 'Abschuss', 'Abschüsse') : '', b.id !== 'spuk' && b.weit >= 160 ? `${meter(b.weit)} Meter weit` : ''];
-    $('#schussWer').replaceChildren(Art.portrait(p.design, p.color, 104)); $('#schussName').textContent = `${b.id === 'spuk' ? SPUK.n : ITEMS[b.id].n} von ${p.name}`; $('#schussWas').textContent = was.filter(Boolean).join(' · '); if (film) Object.assign(app.view.regie, { o: $('#schussTitel').offsetHeight, u: $('#schussTafel').offsetHeight }); $('#schussWeiter').focus({ preventScroll: true });
+    const NAME = { spuk: SPUK.n, huhn: HUHN.n }, was = b.dumm ? [b.dumm > 2 ? 'trifft das eigene Team' : b.dumm > 1 ? 'schießt sich selbst vom Hügel' : 'trifft sich selbst', `${b.selbst} Schaden`] : [b.id === 'spuk' ? 'aus dem Jenseits' : b.id === 'huhn' ? 'mit Anlauf losgekickt' : b.tot > 1 ? 'räumt gleich doppelt ab' : '', `${b.dmg} Schaden`, b.tot ? mal(b.tot, 'Abschuss', 'Abschüsse') : '', b.id !== 'spuk' && b.weit >= 160 ? `${meter(b.weit)} Meter weit` : ''];
+    $('#schussWer').replaceChildren(Art.portrait(p.design, p.color, 104)); $('#schussName').textContent = `${NAME[b.id] || ITEMS[b.id].n} von ${p.name}`; $('#schussWas').textContent = was.filter(Boolean).join(' · '); if (film) Object.assign(app.view.regie, { o: $('#schussTitel').offsetHeight, u: $('#schussTafel').offsetHeight }); $('#schussWeiter').focus({ preventScroll: true });
   }
   schussDone() { const app = this.app, b = $('#schussWeiter'); if (!app.seats.length) { app.src.match && (app.src.match.timer = 0); return; } for (const s of app.seats) app.src.cmd(s.pid, 'ready', 1); if (app.multi) { b.disabled = true; b.textContent = 'Gleich …'; } }
 
@@ -342,21 +352,21 @@ class UI {
     for (const s of app.seats) app.src.cmd(s.pid, 'ready', 1);
   }
   stand() {
-    const m = this.model, last = m.lastRows || {}; $('#stand').replaceChildren(el('h3', {}, `Nach Runde ${m.round} von ${m.cfg.rounds}`), el('div', { class: 'raenge' }, [...m.players].sort((a, b) => b.stars - a.stars || b.dmg - a.dmg).map(p => {
-      const r = last[p.id]; return el('div', { class: `rang${this.app.uids.includes(p.uid) ? ' ich' : ''}` }, Art.portrait(p.design, p.color, 38), el('span', {}, p.name), el('b', {}, '★ ' + p.stars), el('small', {}, this.app.multi && p.ai < 0 ? (p.conn ? (p.ready ? 'ist bereit' : 'kauft noch ein') : 'ist weg') : r ? `${r[1]} Schaden${r[2] ? `, ${r[2]} ${r[2] > 1 ? 'Abschüsse' : 'Abschuss'}` : ''}` : ''));
+    const m = this.model, last = m.lastRows || {}; $('#stand').replaceChildren(el('h3', {}, `Nach Runde ${m.round} von ${m.cfg.rounds}`), m.cfg.teams ? this.punktestand() : '', el('div', { class: 'raenge' }, [...m.players].sort((a, b) => b.stars - a.stars || b.dmg - a.dmg).map(p => {
+      const r = last[p.id]; return el('div', { class: `rang${this.app.uids.includes(p.uid) ? ' ich' : ''}${p.team ? ' team' : ''}`, style: p.team ? { '--t': TEAMS[p.team].c } : {} }, Art.portrait(p.design, p.color, 38), el('span', {}, p.name), el('b', {}, '★ ' + p.stars), el('small', {}, this.app.multi && p.ai < 0 ? (p.conn ? (p.ready ? 'ist bereit' : 'kauft noch ein') : 'ist weg') : r ? `${r[1]} Schaden${r[2] ? `, ${r[2]} ${r[2] > 1 ? 'Abschüsse' : 'Abschuss'}` : ''}` : ''));
     })));
   }
   shopFrame() { const e = this.model.phaseEnd, n = e ? Math.max(0, Math.ceil((e - performance.now()) / 1000)) : ''; if (n !== this.shopN) { this.shopN = n; $('#ladenZeit').textContent = n === '' ? '' : `0:${String(n).padStart(2, '0')}`; if (n && n <= 5) this.app.audio.play('count'); } }
 
   /* -------------------------------------------------------- Finale --- */
   final() {
-    this.show('finale'); this.resize(); const m = this.model, app = this.app, rows = m.final || [], first = m.player(rows[0]?.[0]), mine = first && app.uids.includes(first.uid) && app.uids.length === 1;
-    $('#finaleTitel').textContent = !first ? '' : mine ? 'Der Hügel gehört dir!' : `${first.name} gehört der Hügel!`; app.audio.play(mine || !app.seats.length || app.uids.length > 1 ? 'win' : 'lose');
+    this.show('finale'); this.resize(); const m = this.model, app = this.app, rows = m.final || [], first = m.player(rows[0]?.[0]), T = m.siegteam, wir = T && m.players.some(p => app.uids.includes(p.uid) && p.team === T), mine = T ? wir : first && app.uids.includes(first.uid) && app.uids.length === 1;
+    $('#finaleTitel').textContent = T ? `Team ${teamName(m.cfg.teams, T)} gewinnt ${m.punkte[T]} : ${m.punkte[3 - T]}` : !first ? '' : mine ? 'Der Hügel gehört dir!' : `${first.name} gehört der Hügel!`; app.audio.play(mine || !app.seats.length || app.uids.length > 1 ? 'win' : 'lose');
     const hMax = innerHeight < 560 ? 92 : clamp(innerHeight * 0.36, 138, 250), order = rows.map((r, i) => ({ r, i, p: m.player(r[0]) })).filter(o => o.p), narrow = innerWidth < 560, on = narrow ? order.slice(0, 3) : order, rest = narrow ? order.slice(3) : [], show = on.length > 2 ? [on[1], on[0], ...on.slice(2)] : on, size = clamp(innerHeight * 0.2, 60, 170);
-    $('#podest').replaceChildren(...show.map(({ r, i, p }) => el('div', { class: 'stufe' }, Art.portrait(p.design, p.color, i ? size * 0.8 : size, i > 2 ? 2 : i ? 1 : 0), el('span', {}, p.name), el('div', { style: { '--h': Math.max(78 - i, Math.round(hMax * [1, 0.76, 0.6, 0.48, 0.42, 0.38][i])) } }, el('b', {}, `${i + 1}.`), `★ ${r[1]}`, el('br'), el('small', {}, `${taler(r[4])} Schaden`)))));
-    $('#podestRest').replaceChildren(...rest.map(({ r, i, p }) => el('li', {}, el('b', {}, `${i + 1}.`), Art.portrait(p.design, p.color, 34), el('span', {}, p.name), el('small', {}, `${taler(r[4])} Schaden`), el('em', {}, `★ ${r[1]}`))));
-    const T = { weit: ['Längster Schuss', v => `${meter(v)} Meter`], selbst: ['Trifft am liebsten sich selbst', v => `${v}-mal`], nass: ['Geht gern baden', v => `${v}-mal`], spuk: ['Fleißigster Geist', v => `${v} Schaden`], kisten: ['Kistenjäger', v => mal(v, 'Kiste', 'Kisten')], daneben: ['Viel Lärm um nichts', v => `${v}-mal daneben`], genau: ['Scharfes Auge', v => `${v} % Treffer`] };
-    const breit = innerWidth >= 1100 ? 4 : innerHeight < 560 && innerWidth < 760 ? 2 : 3; $('#preise').replaceChildren(...m.preise.filter(([k, id]) => T[k] && m.player(id)).slice(0, breit).map(([k, id, v]) => { const p = m.player(id); return el('li', {}, el('i', {}, Art.portrait(p.design, p.color, 64)), el('div', {}, el('b', {}, T[k][0]), el('span', {}, `${p.name}, ${T[k][1](v)}`))); }));
+    $('#podest').replaceChildren(...show.map(({ r, i, p }) => el('div', { class: `stufe${p.team ? ' team' : ''}`, style: p.team ? { '--t': TEAMS[p.team].c } : {} }, Art.portrait(p.design, p.color, i ? size * 0.8 : size, i > 2 ? 2 : i ? 1 : 0), el('span', {}, p.name), el('div', { style: { '--h': Math.max(78 - i, Math.round(hMax * [1, 0.76, 0.6, 0.48, 0.42, 0.38][i])) } }, el('b', {}, `${i + 1}.`), `★ ${r[1]}`, el('br'), el('small', {}, `${taler(r[4])} Schaden`)))));
+    $('#podestRest').replaceChildren(...rest.map(({ r, i, p }) => el('li', { class: p.team ? 'team' : null, style: p.team ? { '--t': TEAMS[p.team].c } : {} }, el('b', {}, `${i + 1}.`), Art.portrait(p.design, p.color, 34), el('span', {}, p.name), el('small', {}, `${taler(r[4])} Schaden`), el('em', {}, `★ ${r[1]}`))));
+    const P = { ufo: ['UFO-Jäger', v => mal(v, 'Abschuss', 'Abschüsse')], huhn: ['Hühnerschreck', v => `${v} Hühner`], tanz: ['Tanzmeister', v => `${v}-mal`], mate: ['Falsche Seite', v => `${Math.round(v)} Schaden am eigenen Team`], weit: ['Längster Schuss', v => `${meter(v)} Meter`], selbst: ['Trifft am liebsten sich selbst', v => `${v}-mal`], nass: ['Geht gern baden', v => `${v}-mal`], spuk: ['Fleißigster Geist', v => `${v} Schaden`], kisten: ['Kistenjäger', v => mal(v, 'Kiste', 'Kisten')], daneben: ['Viel Lärm um nichts', v => `${v}-mal daneben`], genau: ['Scharfes Auge', v => `${v} % Treffer`] };
+    const breit = innerWidth >= 1100 ? 4 : innerHeight < 560 && innerWidth < 760 ? 2 : 3; $('#preise').replaceChildren(...m.preise.filter(([k, id]) => P[k] && m.player(id)).slice(0, breit).map(([k, id, v]) => { const p = m.player(id); return el('li', {}, el('i', {}, Art.portrait(p.design, p.color, 64)), el('div', {}, el('b', {}, P[k][0]), el('span', {}, `${p.name}, ${P[k][1](v)}`))); }));
     $('#btnNochmal').hidden = !app.isHost; $('#btnNochmal').textContent = app.multi ? 'Zurück in den Raum' : 'Revanche';
     $('#finaleHinweis').hidden = !app.multi || app.isHost; $('#finaleHinweis').textContent = 'Bleib hier: Der Gastgeber kann gleich die nächste Partie starten.';
   }
