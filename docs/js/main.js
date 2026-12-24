@@ -21,6 +21,10 @@ class ClientSource {
   close() { this.net.close(); }
 }
 
+/* Feuer halten lädt die Kraft. Die Reichweite wächst dabei gleichmäßig: doppelt so lang halten, doppelt so weit. */
+const LADEZEIT = [3.2, 2.3, 1.6];   // Sekunden bis voll: langsam, normal, schnell
+const kraft = c => 100 * Math.sqrt(clamp(c, 0.0064, 1)), ladung = pow => clamp((pow / 100) ** 2, 0, 1);
+
 const HUMAN_NAMES = ['Burgfried', 'Pulverfass', 'Zündschnur', 'Kanonenfutter', 'Rumpelstein', 'Donnerkeil', 'Böllerbert', 'Schießgunde'];
 
 class App {
@@ -28,7 +32,7 @@ class App {
     this.audio = new Sound(); this.view = new View($('#buehne'), this.audio); this.model = new Model();
     this.me = { name: pick(HUMAN_NAMES), color: (Math.random() * COLORS.length) | 0, design: (Math.random() * DESIGNS.length) | 0, ...Store.get('ich', {}) };
     this.opts = { cpu: 3, level: 0, rounds: 5, biome: 'zufall', ...Store.get('opts', {}) }; this.opts.raum = { cpu: 1, level: 1, rounds: 5, biome: 'zufall', ...this.opts.raum };
-    this.me.uid = this._uid(); this.uids = [this.me.uid]; this.seats = []; this.dead = new Set(); this.keys = new Set(); this.dragging = false; this.watch = false; this.code = ''; this.shareUrl = ''; this.shareHint = '';
+    this.me.uid = this._uid(); this.uids = [this.me.uid]; this.seats = []; this.dead = new Set(); this.keys = new Set(); this.zielT = 0; this.wahl = { tempo: 1, links: false, vib: true, ...Store.get('wahl', {}) }; this.watch = false; this.code = ''; this.shareUrl = ''; this.shareHint = '';
     this.ui = new UI(this); this.view.onHurt = n => this.buzz(clamp(n * 3, 20, 120));
     this._input(); this.demo(); this.ui.show('titel');
     addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
@@ -52,7 +56,7 @@ class App {
     const { name, color, design } = this.me; Store.set('ich', { name, color, design });
     if (this.isHost && this.multi && !this.watch) { const p = this.model.players.find(q => q.uid === this.me.uid); if (p) this.src.match.setProfile(p.id, name, color, design); }
   }
-  buzz(ms) { try { navigator.vibrate && TOUCH && navigator.vibrate(ms); } catch { /* egal */ } }
+  buzz(ms) { try { navigator.vibrate && TOUCH && this.wahl.vib && navigator.vibrate(ms); } catch { /* egal */ } }
   resize() { this.view.resize(); this.ui.resize(); }
   fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); }
   awake() { try { navigator.wakeLock?.request('screen').catch(() => {}); } catch { /* egal */ } }
@@ -78,8 +82,11 @@ class App {
   pause(on) { if (this.src?.match && !this.multi) this.src.match.paused = on; }
   _hidden() {
     const h = document.hidden; if (this.src?.match) { if (h) { this.src.match.paused = true; this.src.net?.flush(); } else { this.src.match.paused = !this.multi && this.ui.blocked; this.src.net?.flush(); } }
-    if (!h) { this.last = performance.now(); if (this.phase === 'battle') this.awake(); } this.keys.clear(); for (const s of this.seats) { s.held = false; s.walk = 0; }
+    if (!h) { this.last = performance.now(); if (this.phase === 'battle') this.awake(); } this.letGo();
   }
+  setWahl(k, v) { this.wahl[k] = v; Store.set('wahl', this.wahl); this.resize(); }
+  /* alles loslassen, ohne zu schießen */
+  letGo() { this.keys.clear(); for (const s of this.seats) { this.release(s, true); s.walk = 0; } }
   home() { this.ui.close(); this.src?.close(); this.src = null; this.multi = false; this.isHost = false; this.phase = ''; this.seats = []; this.watch = false; this.code = ''; this.model = new Model(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); this.demo(); this.ui.show('titel'); this.resize(); }
 
   /* ----------------------------------------------------- Mit Freunden --- */
@@ -118,54 +125,70 @@ class App {
   /* ----------------------------------------------------- Plätze --- */
   _seats() {
     if (this.watch) { this.seats = []; return; }
-    this.seats = this.uids.map((u, i) => { const p = this.model.players.find(q => q.uid === u); if (!p) return null; const old = this.seats.find(s => s.pid === p.id); return old || { pid: p.id, i, ang: 60, pow: 55, weapon: 'kugel', walk: 0, move: 0, held: false, want: 0, lock: 0, init: true, shots: 0, aimed: false, hold: 0 }; }).filter(Boolean);
+    this.seats = this.uids.map((u, i) => { const p = this.model.players.find(q => q.uid === u); if (!p) return null; const old = this.seats.find(s => s.pid === p.id); return old || { pid: p.id, i, ang: 60, pow: 55, c: 0, mark: 0.3, weapon: 'kugel', walk: 0, move: 0, held: false, down: 0, shot: null, lock: 0, init: true, shots: 0, aimed: 0, picks: 0, hold: 0 }; }).filter(Boolean);
   }
   arms(s) { const inv = this.model.invs[s.pid]; return FIREABLE.filter(id => id === 'kugel' || inv?.inv[id] > 0); }
-  choose(s, id) { if (!s) return; s.weapon = id; this.audio.play('pick'); this.ui.pickArm(s); if (!this.ui.duo) this.ui.armInfo(id, 2600); }
+  choose(s, id, swiped) { if (!s || s.weapon === id) return; s.weapon = id; s.picks++; this.audio.play('pick'); this.buzz(8); this.ui.pickArm(s, swiped); if (!this.ui.duo) this.ui.armInfo(id, 2600); }
   cycle(s, d) { const a = this.arms(s), i = a.indexOf(s.weapon); this.choose(s, a[(i + d + a.length) % a.length]); }
   use(s, id) { if (s && this.model.invs[s.pid]?.inv[id] > 0) this.src.cmd(s.pid, 'use', id); }
   say(i) { if (this.seats[0]) this.src.cmd(this.seats[0].pid, 'say', i); }
-  press(s) { if (!s) return; s.held = true; s.want = performance.now() + 450; }
+  /* Feuer drücken lädt, loslassen schießt. Laden geht auch, während die Kanone noch nachlädt: der Schuss wartet dann. */
+  press(s, t = performance.now()) { if (!s || s.held || this.dead.has(s.pid)) return; s.held = true; s.full = false; s.down = t; s.c = 0; s.shot = null; }
+  release(s, cancel, t = performance.now()) {   // t: Zeitpunkt des Fingers, nicht der Verarbeitung, sonst zählt ein Tipp auf langsamen Handys als Halten
+    if (!s?.held) return; s.held = false; this.audio.laden(null); if (cancel) { s.c = s.mark; s.pow = kraft(s.mark); return; }
+    if (t - s.down < 140) { s.c = s.mark; s.pow = kraft(s.mark); this.ui.toast('Gedrückt halten lädt die Kraft, loslassen schießt.', 1900); return; }
+    this.shoot(s, s.pow);
+  }
+  shoot(s, pow) { s.pow = pow; s.shot = { pow, until: performance.now() + 7000 }; }
   _seatFrame(s, S, dt, now) {
-    const t = S.towers.find(q => q.id === s.pid); if (!t) return; if (s.init) { s.init = false; s.ang = t.ang; s.pow = t.pow; s.walk = 0; s.held = false; if (!this.arms(s).includes(s.weapon)) s.weapon = 'kugel'; }
-    const map = RIM[this.seats.length > 1 || this.uids.length > 1 ? (s.i ? 'duoB' : 'duoA') : 'solo'], k = n => map[n].some(c => this.keys.has(c)), dx = k('left') - k('right'), dy = k('up') - k('down'), fine = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    if (dx || dy) { s.hold += dt; const v = fine ? 5 : clamp(14 + s.hold * 85, 14, 105); s.ang = clamp(s.ang + dx * v * dt, -30, 210); s.pow = clamp(s.pow + dy * v * 0.8 * dt, 5, 100); s.aimed = true; s.show = now + 700; } else s.hold = 0;
-    s.move = t.legs ? clamp(s.walk + k('walkR') - k('walkL'), -1, 1) : 0; if (!t.alive || !this.model.live) return;
+    const t = S.towers.find(q => q.id === s.pid); if (!t) return; if (s.init) { s.init = false; s.ang = t.ang; s.pow = t.pow; s.mark = s.c = ladung(t.pow); s.walk = 0; s.shot = null; this.release(s, true); if (!this.arms(s).includes(s.weapon)) s.weapon = 'kugel'; }
+    const map = Keys.map[this.uids.length > 1 ? (s.i ? 'duoB' : 'duoA') : 'solo'], k = n => map[n].some(c => this.keys.has(c)), dx = k('left') - k('right'), fine = k('fine');
+    if (dx) { s.hold += dt; const v = fine ? 5 : clamp(14 + s.hold * 85, 14, 105); s.ang = clamp(s.ang + dx * v * dt, -30, 210); s.aimed += 60 * dt; s.show = now + 700; } else s.hold = 0;
+    s.move = t.legs ? clamp(s.walk + k('walkR') - k('walkL'), -1, 1) : 0; if (!t.alive) { this.release(s, true); s.shot = null; return; } if (!this.model.live) { s.c = 0; s.down = now; return; }
+    if (s.held) { s.c = Math.min(1, s.c + (dt / LADEZEIT[this.wahl.tempo]) * (fine ? 0.35 : 1)); s.pow = kraft(s.c); if (s.c >= 1 && !s.full) { s.full = true; this.buzz(25); } this.audio.laden(s.c); }
     this.src.input(s.pid, { ang: s.ang, pow: s.pow, weapon: s.weapon, move: s.move });
     if (t.cool > 0.05) s.lock = 0;
-    if ((s.held || s.want > now) && t.cool <= 0 && !t.frozen && now > s.lock) { s.want = 0; s.lock = now + 900; s.shots++; this.audio.play('fuse'); this.buzz(12); this.src.cmd(s.pid, 'fire', s.weapon, Math.round(s.ang * 10) / 10, Math.round(s.pow * 10) / 10); }
+    if (s.shot && now > s.shot.until) s.shot = null;
+    if (s.shot && t.cool <= 0 && !t.frozen && now > s.lock) { const { pow } = s.shot; s.shot = null; s.mark = ladung(pow); s.lock = now + 900; s.shots++; this.audio.play('fuse'); this.buzz(18); this.src.cmd(s.pid, 'fire', s.weapon, Math.round(s.ang * 10) / 10, Math.round(pow * 10) / 10); }
   }
 
   /* ----------------------------------------------------- Eingaben --- */
   _input() {
-    const cv = $('#buehne'); let id = null, vx = 0, vy = 0, lx = 0, ly = 0, moved = 0;
-    const seat = () => (this.uids.length > 1 ? this.seats[this.seats.findIndex(s => !this.dead.has(s.pid))] : this.seats[0]);
+    const cv = $('#buehne'); let id = null, sx = 0, sy = 0, far = false, wheel = 0, wheelT = 0; const duo = () => this.uids.length > 1, mouse = e => e.pointerType === 'mouse', busy = () => this.phase !== 'battle' || this.ui.blocked;
     cv.addEventListener('pointerdown', e => {
-      this.audio.unlock(); $('#rufe').hidden = true; if (this.phase !== 'battle') return; const s = seat(); moved = 0;
-      if (s && this.dead.has(s.pid) && !this.multi && this.model.live) { this.src.speed = this.src.speed > 1 ? 1 : 4; return; }
-      if (!s || id !== null) return; id = e.pointerId; cv.setPointerCapture(id); const a = rad(s.ang), k = this._reach(); vx = Math.cos(a) * s.pow * k; vy = -Math.sin(a) * s.pow * k; lx = e.clientX; ly = e.clientY; this.dragging = true; this.dragSeat = s;
+      this.audio.unlock(); $('#rufe').hidden = true; if (busy()) return; const s = this.seats[0]; if (!s) return;
+      if (this.seats.every(q => this.dead.has(q.pid))) { this.skip(); return; } if (duo() || id !== null || e.button) return;
+      id = e.pointerId; cv.setPointerCapture(id); sx = e.clientX; sy = e.clientY; far = false; if (mouse(e)) { this.aimAt(s, sx, sy); this.press(s, e.timeStamp); }
     });
     cv.addEventListener('pointermove', e => {
-      if (e.pointerId !== id) return; const s = this.dragSeat, k = this._reach(), dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; moved += Math.abs(dx) + Math.abs(dy); if (moved < 4) return;
-      vx += dx; vy += dy; let len = Math.hypot(vx, vy); const lo = 5 * k, hi = 100 * k; if (len > hi || len < lo) { const f = len ? clamp(len, lo, hi) / len : 0; if (f) { vx *= f; vy *= f; } else vx = lo; len = clamp(len, lo, hi); }
-      let a = (Math.atan2(-vy, vx) * 180) / Math.PI; if (a < -90) a += 360; s.ang = clamp(a, -30, 210); s.pow = clamp(len / k, 5, 100); if (moved > 24) s.aimed = true;
+      const s = this.seats[0]; if (!s || busy() || duo()) return;
+      if (mouse(e)) { this.aimAt(s, e.clientX, e.clientY); return; }
+      if (e.pointerId !== id) return; if (!far && Math.hypot(e.clientX - sx, e.clientY - sy) < 7) return; far = true; this.aimAt(s, e.clientX, e.clientY);
     });
-    const end = e => { if (e.pointerId === id) { id = null; this.dragging = false; } }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-    cv.addEventListener('wheel', e => { const s = seat(); if (s && this.phase === 'battle') { e.preventDefault(); s.pow = clamp(s.pow - Math.sign(e.deltaY) * (e.shiftKey ? 0.5 : 2), 5, 100); s.show = performance.now() + 700; } }, { passive: false });
+    const end = cancel => e => { if (e.pointerId !== id) return; id = null; if (mouse(e)) this.release(this.seats[0], cancel, e.timeStamp); }; cv.addEventListener('pointerup', end(false)); cv.addEventListener('pointercancel', end(true));
+    // Mausrad blättert durch die Waffen; Trackpads schicken viele kleine Schritte, darum sammeln
+    $('#hud').addEventListener('wheel', e => this._wheel(e), { passive: false }); cv.addEventListener('wheel', e => this._wheel(e), { passive: false });
+    this._wheel = e => { const s = this.seats[0], now = performance.now(); if (!s || busy() || duo()) return; e.preventDefault(); if (now - wheelT > 300) wheel = 0; wheelT = now; wheel += (e.deltaY || e.deltaX) * (e.deltaMode ? 33 : 1); if (Math.abs(wheel) >= 45 && now > (this.wheelN || 0)) { this.cycle(s, Math.sign(wheel)); wheel = 0; this.wheelN = now + 90; } };
     for (const n of ['contextmenu', 'gesturestart', 'dblclick']) document.addEventListener(n, e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
     addEventListener('pointerdown', () => this.audio.unlock(), true);
+    const maps = () => (duo() ? [Keys.map.duoA, Keys.map.duoB] : [Keys.map.solo]);
     addEventListener('keydown', e => {
-      if (e.target.tagName === 'INPUT' || this.ui.blocked || this.phase !== 'battle' || e.ctrlKey || e.metaKey || e.altKey) return; this.audio.unlock();
-      const duo = this.uids.length > 1, maps = duo ? [RIM.duoA, RIM.duoB] : [RIM.solo]; let hit = false;
-      if (e.code === 'Escape') { e.preventDefault(); this.ui.menu(); return; }
-      maps.forEach((m, i) => { for (const [act, codes] of Object.entries(m)) if (codes.includes(e.code)) { hit = true; const s = this.seats[i]; if (!s || e.repeat) continue; if (act === 'fire') { this.press(s); if (this.dead.has(s.pid) && !this.multi && this.seats.every(q => this.dead.has(q.pid))) this.src.speed = 4; } else if (act === 'prev') this.cycle(s, -1); else if (act === 'next') this.cycle(s, 1); else if (act === 'kuppel' || act === 'flicken') this.use(s, act); } });
-      if (!duo && /^Digit[1-9]$/.test(e.code) && this.seats[0]) { hit = true; const a = this.arms(this.seats[0])[+e.code[5] - 1]; if (a) this.choose(this.seats[0], a); }
-      if (hit || e.key === 'Shift') { e.preventDefault(); this.keys.add(e.code); }
+      if (e.target.tagName === 'INPUT' || busy() || e.ctrlKey || e.metaKey || e.altKey) return; this.audio.unlock();
+      if (e.code === 'Escape') { e.preventDefault(); this.ui.menu(); return; } let hit = false;
+      maps().forEach((m, i) => { for (const [act, codes] of Object.entries(m)) if (codes.includes(e.code)) { hit = true; const s = this.seats[i]; if (!s || e.repeat) continue; if (act === 'fire') { if (this.seats.every(q => this.dead.has(q.pid))) this.skip(4); else this.press(s, e.timeStamp); } else if (act === 'prev') this.cycle(s, -1); else if (act === 'next') this.cycle(s, 1); else if (act === 'kuppel' || act === 'flicken') this.use(s, act); } });
+      if (!hit && !duo() && /^Digit[1-9]$/.test(e.code) && this.seats[0]) { hit = true; const a = this.arms(this.seats[0])[+e.code[5] - 1]; if (a) this.choose(this.seats[0], a); }
+      if (hit) { e.preventDefault(); this.keys.add(e.code); }
     });
-    addEventListener('keyup', e => { this.keys.delete(e.code); (this.uids.length > 1 ? [RIM.duoA, RIM.duoB] : [RIM.solo]).forEach((m, i) => { if (m.fire.includes(e.code) && this.seats[i]) this.seats[i].held = false; }); });
-    addEventListener('blur', () => { this.keys.clear(); for (const s of this.seats) s.held = false; });
+    addEventListener('keyup', e => { this.keys.delete(e.code); maps().forEach((m, i) => { if (m.fire.includes(e.code)) this.release(this.seats[i], false, e.timeStamp); }); });
+    addEventListener('blur', () => this.letGo());
   }
-  _reach() { return clamp(Math.min(innerWidth, innerHeight) * 0.0045, 1.55, 3); }   // Pixel je Prozent Kraft
+  /* Das Rohr zeigt dorthin, wo Maus oder Finger sind */
+  aimAt(s, x, y) {
+    const t = this.towers?.find(q => q.id === s.pid); if (!t || !t.alive) return; const v = this.view, [a, b] = v.toScreen(t.x, t.y - PIVOT - v._v(t.id).lift), dx = x - a, dy = b - y; if (dx * dx + dy * dy < 400) return;
+    let w = (Math.atan2(dy, dx) * 180) / Math.PI; if (w < -90) w += 360; w = clamp(w, -30, 210); s.aimed += Math.abs(w - s.ang); s.ang = w; this.zielT = performance.now() + 500; s.show = this.zielT + 300;
+  }
+  /* Ausgeschieden und allein: vorspulen */
+  skip(n) { if (!this.multi && this.model.live && this.src.speed) this.src.speed = n || (this.src.speed > 1 ? 1 : 4); }
 
   /* ------------------------------------------------- Ereignisse --- */
   handle(ev) {
@@ -177,17 +200,17 @@ class App {
       case 'cfg': if (this.phase === 'lobby') ui.lobby(); break;
       case 'inv': if (this.phase === 'battle' && isMine(ev[1])) ui.arms(); else if (this.phase === 'shop' && isMine(ev[1])) { ui.shopPaint(); this._save(); } break;
       case 'amm': { const s = this.seats.find(q => q.pid === ev[1]); if (s) { if (ev[3] <= 0 && s.weapon === ev[2]) s.weapon = 'kugel'; ui.arms(); } break; }
-      case 'round': this.dead.clear(); if (this.src.speed) this.src.speed = 1; for (const s of this.seats) s.init = true; this.audio.panic = false; break;
+      case 'round': this.dead.clear(); if (this.src.speed) this.src.speed = 1; for (const s of this.seats) s.init = true; break;
       case 'phase': this.enter(ev[1]); break;
       case 'go': ui.say('Feuer frei!', '', 900); this.audio.play('go'); ui.floodT = performance.now() + (62 + m.players.length * 4) * 1000; break;
-      case 'flood': ui.floodT = 0; $('#uhr').textContent = 'Die Flut steigt'; $('#uhr').classList.add('flut'); ui.say('Die Flut steigt!', 'Ab nach oben.', 1800, true); this.audio.panic = true; break;
+      case 'flood': ui.floodT = 0; $('#uhr').textContent = 'Die Flut steigt'; $('#uhr').classList.add('flut'); ui.say('Die Flut steigt!', 'Ab nach oben.', 1800, true); break;
       case 'die': { this.dead.add(ev[1]); ui.chips(); const k = m.player(ev[2]); if (isMine(ev[2]) && ev[1] !== ev[2]) { ui.say('Volltreffer!', `${m.player(ev[1])?.name || 'Gegner'} ist Schutt.`, 1500, true); this.buzz(60); } else if (isMine(ev[1])) ui.say('Autsch!', ev[3] === 'wasser' ? 'Dein Turm ist baden gegangen.' : k && k.id !== ev[1] ? `${k.name} hat dich erwischt.` : 'Das warst du selbst.', 2200, true); break; }
       case 'end': { const w = m.player(ev[1]), mine = w && isMine(w.id); m.lastRows = Object.fromEntries(ev[2].map(r => [r[0], r])); const r = this.seats.length === 1 && m.lastRows[this.seats[0].pid]; if (this.src.speed) this.src.speed = 1; ui.floodT = 0; $('#uhr').textContent = ''; setTimeout(() => { if (this.phase === 'battle' && m.last) { ui.shout(!w ? 'Alle Schutt!' : mine && this.seats.length === 1 ? 'Runde gewonnen!' : `${w.name} gewinnt!`, r ? `+${taler(r[3])} Taler für dich` : '', true); this.audio.play(mine || !this.seats.length ? 'win' : 'lose'); } }, 1100); break; }
     }
   }
   enter(phase) {
-    this.phase = phase; const ui = this.ui; this.audio.mode = phase === 'battle' ? 'battle' : 'title'; this.audio.panic = false;
-    if (phase === 'lobby') ui.lobby(); else if (phase === 'battle') { if (this.multi) ui.close(); this.bg = null; this.audio.song = this.view.B.song || 0; ui.battle(); } else if (phase === 'shop') { ui.shop(); this._save(); } else if (phase === 'final') { if (!this.multi) Store.del('save'); if (this.model.final) ui.final(); }
+    this.phase = phase; const ui = this.ui;
+    if (phase === 'lobby') ui.lobby(); else if (phase === 'battle') { if (this.multi) ui.close(); this.bg = null; ui.battle(); } else if (phase === 'shop') { ui.shop(); this._save(); } else if (phase === 'final') { if (!this.multi) Store.del('save'); if (this.model.final) ui.final(); }
     if (phase === 'lobby' && !this.bg) this.demo(); this.resize();
   }
   _save() { if (this.src?.match && !this.multi && this.phase === 'shop') Store.set('save', this.src.match.save()); }
@@ -201,9 +224,9 @@ class App {
       if (this.src && !this.bg) S = src.state();
     }
     if (this.bg) { this.bg.update(dt); for (const ev of this.bg.take()) this.view.handle(ev); S = this.bg.state(); }
-    if (!S || !S.towers) return; const battle = this.phase === 'battle' && !this.bg, aim = {}; let show = this.dragging && battle;
-    if (battle) for (const s of this.seats) { this._seatFrame(s, S, dt, now); if (this.model.live || this.model.phaseEnd) aim[s.pid] = s; if (s.show > now) show = true; }
-    this.view.frame(this.src?.match?.paused ? 0.0001 : dt, S, { meIds: battle ? this.seats.map(s => s.pid) : [], aim: battle && !this.model.last ? aim : null, dragging: show, plain: !!this.bg || this.phase === 'final' || this.phase === 'shop' });
+    if (!S || !S.towers) return; const battle = this.phase === 'battle' && !this.bg, aim = {}; let show = false; this.towers = battle ? S.towers : null;
+    if (battle) for (const s of this.seats) { this._seatFrame(s, S, dt, now); if (this.model.live || this.model.phaseEnd) aim[s.pid] = s; if (s.held || s.show > now) show = true; }
+    this.view.frame(this.src?.match?.paused ? 0.0001 : dt, S, { meIds: battle ? this.seats.map(s => s.pid) : [], aim: battle && !this.model.last ? aim : null, dragging: show, still: now < this.zielT, plain: !!this.bg || this.phase === 'final' || this.phase === 'shop' });
     if (battle) this.ui.frame(S); else if (this.phase === 'shop') this.ui.shopFrame();
   }
 }

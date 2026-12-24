@@ -1,20 +1,31 @@
 'use strict';
-/* Ton ganz ohne Dateien: alles wird mit WebAudio gebaut. Musik ist eine kleine Blaskapelle. */
+/* Ton ganz ohne Dateien: alles wird mit WebAudio gebaut. */
+const LAUT = [0, 0.32, 0.75], LAUT_MUSIK = [0, 0.07, 0.2];   // Aus, Leise, Laut: Geräusche und Musik. Musik läuft durch und bleibt darum weit unter den Geräuschen
 
 class Sound {
-  constructor() { this.ctx = null; this.sfx = Store.get('sfx', true); this.music = Store.get('music', true); this.mode = 'title'; this.song = 0; this.step = 0; this.next = 0; this.last = {}; }
+  constructor() { this.ctx = null; this.sfx = clamp(Store.get('laut', Store.get('sfx', true) ? 2 : 0) | 0, 0, 2); this.music = clamp(Store.get('musik', 0) | 0, 0, 2); this.next = 0; this.last = {}; }
   unlock() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try {
       const x = this.ctx = new AC(); const comp = x.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.connect(x.destination);
-      this.out = x.createGain(); this.out.gain.value = this.sfx ? 0.75 : 0; this.out.connect(comp); this.mus = x.createGain(); this.mus.gain.value = this.music ? 0.2 : 0; this.mus.connect(comp);
+      this.out = x.createGain(); this.out.gain.value = LAUT[this.sfx]; this.out.connect(comp); this.mus = x.createGain(); this.mus.gain.value = LAUT_MUSIK[this.music]; this.mus.connect(comp);
       const n = this.noise = x.createBuffer(1, x.sampleRate * 2, x.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      setInterval(() => this._music(), 90);
+      setInterval(() => this._music(), 500);
     } catch { this.ctx = null; }
   }
-  setSfx(on) { this.sfx = on; Store.set('sfx', on); if (this.ctx) this.out.gain.value = on ? 0.75 : 0; }
-  setMusic(on) { this.music = on; Store.set('music', on); if (this.ctx) this.mus.gain.value = on ? 0.2 : 0; }
+  setSfx(n) { this.sfx = n; Store.set('laut', n); if (this.ctx) this.out.gain.value = LAUT[n]; }
+  setMusic(n) { this.music = n; Store.set('musik', n); if (this.ctx) { this.mus.gain.setTargetAtTime(LAUT_MUSIK[n], this.ctx.currentTime, 0.4); this._music(); } }
+
+  /* Dampfdruck beim Laden: leises Zischen, das mit der Kraft heller wird. null = loslassen */
+  laden(c) {
+    const x = this.ctx, L = this.dampf; if (c === null || !x || !this.sfx) { if (L) { L.g.gain.setTargetAtTime(0.0001, x.currentTime, 0.03); L.s.stop(x.currentTime + 0.2); L.o.stop(x.currentTime + 0.2); this.dampf = null; } return; }
+    if (!L) {
+      const g = x.createGain(), f = x.createBiquadFilter(), s = x.createBufferSource(), o = x.createOscillator(), og = x.createGain(); g.gain.value = 0.0001; f.type = 'bandpass'; f.Q.value = 1.1; f.frequency.value = 500; s.buffer = this.noise; s.loop = true; o.type = 'triangle'; o.frequency.value = 80; og.gain.value = 0.5;
+      s.connect(f); f.connect(g); o.connect(og); og.connect(g); g.connect(this.out); s.start(x.currentTime, Math.random()); o.start(); this.dampf = { g, f, s, o };
+    }
+    const D = this.dampf, t = x.currentTime; D.g.gain.setTargetAtTime(0.05 + c * 0.1, t, 0.04); D.f.frequency.setTargetAtTime(500 + c * 2600, t, 0.04); D.o.frequency.setTargetAtTime(80 + c * 150, t, 0.04);
+  }
 
   /* Bausteine */
   _dst(pan, vol, t, dur) { const x = this.ctx, g = x.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); let o = g; if (x.createStereoPanner) { o = x.createStereoPanner(); o.pan.value = clamp(pan * 1.4 - 0.7, -0.8, 0.8); g.connect(o); } o.connect(this.out); return g; }
@@ -65,36 +76,26 @@ class Sound {
     }
   }
 
-  /* Musik: Tuba, Nachschlag, Klarinette, kleine Trommel */
+  /* Musik: kein Lied, nur Stimmung. Lange weiche Klänge, die ineinander übergehen, dazu ab und zu ein Glöckchen.
+     Die Reihenfolge wird gewürfelt, damit sich nichts hörbar wiederholt. Ab Werk ist sie aus. */
   _music() {
-    const x = this.ctx; if (!x || !this.music || x.state !== 'running' || document.hidden) return; if (this.next < x.currentTime) this.next = x.currentTime + 0.08;
-    const calm = this.mode !== 'battle', bpm = calm ? 92 : this.mode === 'battle' ? 118 + (this.panic ? 26 : 0) : 100, len = 30 / bpm;
-    while (this.next < x.currentTime + 0.32) {
-      const i = this.step % 128, bar = (i / 8) | 0, s = i % 8, ch = SONG.chords[bar], tr = [0, -2, -5][this.song] || 0, t = this.next, r = CHORDS[ch];
-      if (s === 0 || s === 4) this._note('tri', r[0] - 24 + (s === 4 ? r[3] : 0) + tr, t, len * 1.5, 0.95);
-      if (s === 2 || s === 6) for (const n of r.slice(1, 4)) this._note('pluck', r[0] - 12 + n + tr, t, len * 0.7, 0.2);
-      const m = SONG.melody[i]; if (m !== null && m !== undefined && !(calm && this.step % 256 >= 128)) this._note(calm ? 'soft' : 'reed', m + tr, t, len * (SONG.melody[i + 1] === null ? 1.7 : 0.9), calm ? 0.42 : 0.36);
-      if (!calm) { if (s % 2 === 0) this._drum(t, s === 2 || s === 6 ? 0.42 : 0.16); if (bar % 4 === 3 && s > 4) this._drum(t + len / 2, 0.24); if (s === 0 || s === 4) this._kick(t); }
-      this.next += len; this.step++;
+    const x = this.ctx; if (!x || !this.music || x.state !== 'running' || document.hidden) return; if (this.next < x.currentTime) this.next = x.currentTime + 0.1;
+    while (this.next < x.currentTime + 1.5) {
+      const ways = MOOD_NEXT[this.mood ?? 0], m = this.mood = pick(ways), t = this.next, len = rand(8, 11);
+      for (const n of MOODS[m]) this._pad(n, t + rand(0.5), len + 3.5);
+      for (let i = 0, k = 1 + ((Math.random() * 3) | 0); i < k; i++) this._bell(pick(BELLS), t + 1.5 + ((i + Math.random() * 0.8) / k) * (len - 2));
+      this.next += len;
     }
   }
-  _note(kind, semi, t, dur, vol) {
-    const x = this.ctx, f = 440 * 2 ** (semi / 12), o = x.createOscillator(), g = x.createGain(), lp = x.createBiquadFilter(); lp.type = 'lowpass'; o.type = { tri: 'triangle', pluck: 'sawtooth', reed: 'square', soft: 'triangle' }[kind]; lp.frequency.value = { tri: 700, pluck: 1500, reed: 1750, soft: 2400 }[kind]; o.frequency.setValueAtTime(f, t);
-    if (kind === 'reed') { const v = x.createOscillator(), vg = x.createGain(); v.frequency.value = 5.4; vg.gain.value = f * 0.006; v.connect(vg); vg.connect(o.frequency); v.start(t); v.stop(t + dur + 0.05); }
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(kind === 'pluck' ? 0.001 : vol * 0.5, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(lp); lp.connect(g); g.connect(this.mus); o.start(t); o.stop(t + dur + 0.03);
+  _pad(semi, t, dur) {
+    const x = this.ctx, g = x.createGain(), lp = x.createBiquadFilter(), f = 440 * 2 ** (semi / 12), v = 0.075 * (semi < -20 ? 1.5 : 1); lp.type = 'lowpass'; lp.frequency.setValueAtTime(320, t); lp.frequency.linearRampToValueAtTime(760, t + dur * 0.45); lp.frequency.linearRampToValueAtTime(300, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 3.2); g.gain.setValueAtTime(v, t + dur - 4); g.gain.linearRampToValueAtTime(0, t + dur); lp.connect(g); g.connect(this.mus);
+    for (const d of [-4, 4]) { const o = x.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = d; o.connect(lp); o.start(t); o.stop(t + dur + 0.05); }
   }
-  _drum(t, v) { const x = this.ctx, s = x.createBufferSource(), f = x.createBiquadFilter(), g = x.createGain(); s.buffer = this.noise; f.type = 'bandpass'; f.frequency.value = 3400; f.Q.value = 0.7; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.09); s.connect(f); f.connect(g); g.connect(this.mus); s.start(t, Math.random()); s.stop(t + 0.1); }
-  _kick(t) { const x = this.ctx, o = x.createOscillator(), g = x.createGain(); o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12); g.gain.setValueAtTime(0.8, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); o.connect(g); g.connect(this.mus); o.start(t); o.stop(t + 0.18); }
+  _bell(semi, t) {
+    const x = this.ctx, f = 440 * 2 ** (semi / 12); for (const [k, v, d] of [[1, 0.07, 2.8], [2.01, 0.018, 1.3]]) { const o = x.createOscillator(), g = x.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(this.mus); o.start(t); o.stop(t + d + 0.05); }
+  }
 }
-/* Grundton (Halbtöne ab a'), Akkordtöne; Eintrag 3 ist auch der Wechselbass */
-const CHORDS = { a: [0, 0, 3, 7], d: [5, 0, 3, 7], E: [7, 0, 4, -5], F: [8, 0, 4, -5], C: [3, 0, 4, 7], G: [10, 0, 4, -5] };
-const _ = null;
-const SONG = {
-  chords: ['a', 'a', 'd', 'E', 'a', 'F', 'E', 'a', 'C', 'G', 'C', 'C', 'd', 'a', 'E', 'a'],
-  melody: [
-    0, _, 3, _, 7, _, 3, 0, 2, _, -1, _, 0, _, _, _, 5, _, 8, _, 12, _, 8, 5, 7, _, 5, _, 2, _, -1, _,
-    0, 3, 7, _, 7, 5, 3, 2, 0, _, 3, _, 8, _, 7, 5, 7, 5, 3, 2, -1, _, 2, _, 0, _, _, _, -5, _, 0, _,
-    10, _, 7, _, 3, _, 7, 10, 8, _, 5, _, 2, _, 5, _, 7, _, 10, _, 15, _, 10, _, 7, 5, 3, _, _, _, 3, 4,
-    8, _, 12, _, 5, _, 8, _, 7, _, 12, _, 3, _, 7, _, 5, _, 2, _, -1, _, 7, _, 0, _, 7, _, 0, _, _, _,
-  ],
-};
+/* Halbtöne ab a'. Vier Klänge ohne Spannung zueinander und welcher auf welchen folgen darf */
+const MOODS = [[-28, -21, -12, -5, -2], [-24, -17, -9, -2, 3], [-33, -21, -14, -5, 2], [-26, -19, -10, -5, 0]];
+const MOOD_NEXT = [[1, 2, 3], [0, 2], [0, 1, 3], [0, 1]], BELLS = [-5, -2, 0, 3, 5, 7, 10];

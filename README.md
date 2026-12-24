@@ -35,13 +35,18 @@ Liefert die Seite aus und leitet die Räume über ein Durable Object weiter. Fun
 
 ## Steuerung
 
-| | Handy | Tastatur | Zu zweit: links | Zu zweit: rechts |
+Feuer halten lädt die Kraft, loslassen schießt. Die Reichweite wächst gleichmäßig: doppelt so lang halten, doppelt so weit. Laden geht auch, während die Kanone noch nachlädt; der Schuss folgt, sobald sie bereit ist.
+
+| | Handy | Laptop | Zu zweit: links | Zu zweit: rechts |
 |---|---|---|---|---|
-| Zielen | irgendwo ziehen | Pfeile (Umschalt = fein) oder Maus ziehen | A D, W S | Pfeile |
-| Feuer | roter Knopf | Leertaste | Leertaste | Enter |
-| Waffe | antippen | Q E, 1–9 | Q E | O P |
-| Laufen | ◀ ▶ | A D | Y X | , . |
+| Zielen | auf dem Bild ziehen, das Rohr zeigt zum Finger | Maus oder ← → | A D | ← → |
+| Feuer (halten) | roter Knopf, wegziehen bricht ab | Maustaste, Leertaste, Enter | Leertaste | Enter |
+| Waffe | über die Leiste wischen oder antippen | Mausrad, Q E, ↑ ↓, 1–9 | Q E, W S | O P, ↑ ↓ |
+| Laufen | ◀ ▶ | A D | Y X | Komma, Punkt |
+| Fein zielen | | Umschalt | Umschalt links | Umschalt rechts |
 | Kuppel / Flickzeug | antippen | F / R | C / V | K / L |
+
+Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder im Pausenmenü) umlegen, je zwei pro Aktion. Dort stehen auch Lautstärke, Musik (ab Werk aus), Ladetempo, Vibration und die Anordnung für Linkshänder. Alles bleibt im Browser gespeichert.
 
 ## Aufbau
 
@@ -53,6 +58,7 @@ Liefert die Seite aus und leitet die Räume über ein Durable Object weiter. Fun
 | `net.js` | Mehrspieler: Direktverbindung, WebSocket oder Claude-Raum |
 | `view.js`, `art.js`, `biomes.js`, `audio.js` | Bild und Ton |
 | `ui.js`, `main.js` | Bedienung und Ablauf |
+| `tasten.js` | Tastenbelegung: Vorgaben, eigene Tasten, Beschriftung |
 
 Der Gastgeber rechnet, alle anderen bekommen Ereignisse und Schnappschüsse. Schließt der Gastgeber die Seite oder sperrt er länger sein Handy, endet die Partie; am besten eröffnet jemand am Laptop. Fällt jemand anderes aus, übernimmt der Computer den Turm, bis die Person zurück ist.
 

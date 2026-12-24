@@ -18,15 +18,9 @@ const taler = n => n.toLocaleString('de-DE');
 const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-const RIM = {   // Belegung der Tasten; je Platz
-  solo: { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], fire: ['Space', 'Enter'], prev: ['KeyQ'], next: ['KeyE'], walkL: ['KeyA'], walkR: ['KeyD'], kuppel: ['KeyF'], flicken: ['KeyR'] },
-  duoA: { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], fire: ['Space'], prev: ['KeyQ'], next: ['KeyE'], walkL: ['KeyZ'], walkR: ['KeyX'], kuppel: ['KeyC'], flicken: ['KeyV'] },
-  duoB: { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], fire: ['Enter', 'NumpadEnter'], prev: ['KeyO'], next: ['KeyP'], walkL: ['Comma'], walkR: ['Period'], kuppel: ['KeyK'], flicken: ['KeyL'] },
-};
-
 class UI {
   constructor(app) {
-    this.app = app; this.screen = ''; this.tipStep = Store.get('tipps', 0); this.shopSeat = 0; this.bought = {}; this.cards = new Map(); this.count = 0; this.floodT = 0;
+    this.app = app; this.screen = ''; this.tipStep = Store.get('tipps2', 0); this.shopSeat = 0; this.bought = {}; this.cards = new Map(); this.count = 0; this.floodT = 0;
     this._logo(); this._wire();
   }
   get model() { return this.app.model; }
@@ -41,18 +35,20 @@ class UI {
     on('#btnSolo', () => app.startSolo()); on('#btnDuo', () => app.startDuo()); on('#btnRaum', () => app.openRoom()); on('#btnWeiter', () => app.resume());
     on('#btnOptionen', () => this.options()); on('#btnHilfe', () => this.help()); on('#btnProfil', () => this.profile());
     on('#lobbyZu', () => app.home()); on('#lobbyStart', () => app.startRoom()); on('#btnNochmal', () => app.again()); on('#btnEnde', () => app.home()); on('#btnMenu', () => this.menu());
-    on('#ladenFertig', () => this.shopDone()); on('#btnTeilen', () => app.share()); $('#hud').classList.toggle('tasten', !TOUCH);
+    on('#ladenFertig', () => this.shopDone()); on('#btnTeilen', () => app.share()); on('#btnWahl', () => this.settings()); $('#hud').classList.toggle('tasten', !TOUCH); Keys.onChange = () => this.caps(); this.caps(); this._wheelBar();
     for (const b of [$('#regal'), $('#ladenInhalt')]) b.addEventListener('scroll', () => this.shopTab(), { passive: true });
     $('#beitreten').addEventListener('submit', e => { e.preventDefault(); $('#code').blur(); app.join($('#code').value); });
     $('#code').addEventListener('input', e => { const c = cleanCode(e.target.value); if (c !== e.target.value) e.target.value = c; });
-    for (const b of document.querySelectorAll('.tonBtn')) b.addEventListener('click', () => { const k = b.dataset.ton; if (k === 'sfx') app.audio.setSfx(!app.audio.sfx); else app.audio.setMusic(!app.audio.music); app.audio.play('click'); this.tonLabels(); });
+    for (const b of document.querySelectorAll('.tonBtn')) b.addEventListener('click', () => { const k = b.dataset.ton; if (k === 'sfx') app.audio.setSfx(app.audio.sfx ? 0 : 2); else app.audio.setMusic(app.audio.music ? 0 : 1); app.audio.play('click'); this.tonLabels(); });
     on('#btnRuf', () => { $('#rufe').hidden = !$('#rufe').hidden; });
     $('#rufe').append(...EMOTES.map((t, i) => el('button', { onclick: () => { $('#rufe').hidden = true; app.say(i); } }, t)));
     $('#drehen button').addEventListener('click', () => { Store.set('drehen', 1); this.resize(); });
 
-    const fire = $('#feuer'), up = () => { fire.classList.remove('an'); if (app.seats[0]) app.seats[0].held = false; };
-    fire.addEventListener('pointerdown', e => { e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add('an'); app.press(app.seats[0]); });
-    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) fire.addEventListener(n, up);
+    // Finger weit vom Knopf wegziehen bricht den Schuss ab
+    const fire = $('#feuer'), off = e => { const r = fire.getBoundingClientRect(); return Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) > r.width * 1.25; }, up = (cancel, t) => { fire.classList.remove('an', 'weg'); app.release(app.seats[0], cancel, t); };
+    fire.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add('an'); app.press(app.seats[0], e.timeStamp); });
+    fire.addEventListener('pointermove', e => { if (fire.classList.contains('an')) fire.classList.toggle('weg', off(e)); });
+    fire.addEventListener('pointerup', e => up(off(e), e.timeStamp)); for (const n of ['pointercancel', 'lostpointercapture']) fire.addEventListener(n, () => up(true));
     for (const b of document.querySelectorAll('#beine button')) {
       const stop = () => { b.classList.remove('an'); if (app.seats[0]) app.seats[0].walk = 0; };
       b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('an'); if (app.seats[0]) app.seats[0].walk = +b.dataset.geh; });
@@ -60,11 +56,12 @@ class UI {
     }
     // nach Mausklicks soll die Leertaste schießen und nicht den letzten Knopf drücken
     $('#hud').addEventListener('click', () => document.activeElement?.blur?.());
+    $('#dialog').addEventListener('cancel', e => { if (this.fang) e.preventDefault(); }); addEventListener('keydown', e => this._catch(e), true);
     $('#dialog').addEventListener('close', () => { const f = this.onClose; this.onClose = null; f && f(); });
     $('#dialog').addEventListener('click', e => { if (e.target === $('#dialog')) $('#dialog').close(); });
     this.tonLabels();
   }
-  tonLabels() { const a = this.app.audio; for (const b of document.querySelectorAll('.tonBtn')) { const k = b.dataset.ton, on = k === 'sfx' ? a.sfx : a.music; b.setAttribute('aria-label', k === 'sfx' ? 'Geräusche' : 'Musik'); b.title = `${k === 'sfx' ? 'Geräusche' : 'Musik'} ${on ? 'an' : 'aus'}`; b.setAttribute('aria-pressed', on); } }
+  tonLabels() { const a = this.app.audio; for (const b of document.querySelectorAll('.tonBtn')) { const k = b.dataset.ton, on = !!(k === 'sfx' ? a.sfx : a.music); b.setAttribute('aria-label', k === 'sfx' ? 'Geräusche' : 'Musik'); b.title = `${k === 'sfx' ? 'Geräusche' : 'Musik'} ${on ? 'an' : 'aus'}`; b.setAttribute('aria-pressed', on); } }
 
   show(name) {
     this.screen = name; for (const s of ['titel', 'lobby', 'laden', 'finale']) $('#' + s).hidden = s !== name; $('#hud').hidden = name !== 'hud';
@@ -78,7 +75,7 @@ class UI {
   }
 
   /* -------------------------------------------------------- Dialoge --- */
-  dialog(kids, onClose) { const d = $('#dialog'); if (d.open) d.close(); const foot = kids.at(-1).className === 'reihe' ? kids.pop() : null; d.replaceChildren(el('div', { class: 'inhalt' }, kids), ...(foot ? [foot] : [])); d.showModal(); d.focus({ preventScroll: true }); d.firstChild.scrollTop = 0; this.onClose = onClose || null; return d; }
+  dialog(kids, onClose) { this.app.letGo(); const d = $('#dialog'); if (d.open) d.close(); const foot = kids.at(-1).className === 'reihe' ? kids.pop() : null; d.replaceChildren(el('div', { class: 'inhalt' }, kids), ...(foot ? [foot] : [])); d.showModal(); d.focus({ preventScroll: true }); d.firstChild.scrollTop = 0; this.onClose = onClose || null; d.classList.remove('breit'); return d; }
   close() { const d = $('#dialog'); if (d.open) d.close(); }
   get blocked() { return $('#dialog').open; }
   choice(label, opts, get, set) {
@@ -107,26 +104,58 @@ class UI {
     this.dialog([el('h2', {}, first ? 'Wer bist du?' : 'Dein Turm'), first ? el('p', {}, 'So sehen dich die anderen im Raum.') : null, el('div', { class: 'profil' }, box, el('div', {}, el('div', { class: 'feld' }, el('label', { for: 'pname' }, 'Name'), name), el('div', { class: 'feld' }, el('label', {}, 'Farbe'), cols))),
       el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, first ? 'So passt’s' : 'Fertig'))].filter(Boolean), () => { me.name = name.value.trim().slice(0, 14) || me.name; this.app.saveMe(); if (this.screen === 'titel') this.title(); });
   }
+  /* Ton, Bedienung, Tasten. Alles gilt sofort und bleibt gespeichert. */
+  settings(back, prof = 'solo') {
+    const app = this.app, au = app.audio, W = app.wahl, laut = [[0, 'Aus'], [1, 'Leise'], [2, 'Laut']], keys = !TOUCH || this.hasKeys, box = el('div', { id: 'belegung' }); this.fang = null;
+    const tone = f => v => { f(v); this.tonLabels(); };
+    this.dialog([el('h2', {}, 'Einstellungen'), el('div', { class: 'zweispaltig eng' },
+      this.choice('Geräusche', laut, () => au.sfx, tone(v => { au.setSfx(v); setTimeout(() => au.play('ding'), 60); })), this.choice('Musik', laut, () => au.music, tone(v => au.setMusic(v))),
+      this.choice('Kraft lädt', [[0, 'Langsam'], [1, 'Normal'], [2, 'Schnell']], () => W.tempo, v => app.setWahl('tempo', v)),
+      TOUCH ? this.choice('Feuerknopf', [[false, 'Rechts'], [true, 'Links']], () => W.links, v => app.setWahl('links', v)) : null,
+      TOUCH && navigator.vibrate ? this.choice('Vibration', [[true, 'An'], [false, 'Aus']], () => W.vib, v => { app.setWahl('vib', v); app.buzz(30); }) : null),
+    keys ? box : null, el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Fertig'))].filter(Boolean), () => { this.fang = null; if (this.duo) this.duoBoard(); back && back(); });
+    $('#dialog').classList.add('breit'); if (keys) this._keyTable(box, prof);
+  }
+  _keyTable(box, prof, note = 'Taste anklicken, dann die neue drücken.') {
+    const paint = (p, n) => { this.fang = null; this._keyTable(box, p, n); }, tabs = [['solo', 'Allein und online'], ['duoA', 'Zu zweit: links'], ['duoB', 'Zu zweit: rechts']];
+    const slot = (act, i) => { const code = Keys.map[prof][act][i], b = el('button', { type: 'button', class: `taste${code ? '' : ' leer'}`, 'data-akt': act, 'aria-label': `${ACTS.find(a => a[0] === act)[1]}: ${code ? Keys.name(code) : 'keine Taste'}. Ändern`, onclick: () => { if (this.fang) this.fang.b.replaceWith(slot(this.fang.act, this.fang.i)); b.classList.add('wartet'); b.textContent = 'Taste …'; this.fang = { b, prof, act, i, paint }; box.querySelector('.hinweis').textContent = code ? 'Neue Taste drücken. Entf löscht, Esc bricht ab.' : 'Neue Taste drücken. Esc bricht ab.'; } }, code ? Keys.name(code) : '+'); return b; };
+    box.replaceChildren(el('h3', {}, 'Tasten'), el('div', { class: 'wahl' }, tabs.map(([p, n]) => el('button', { type: 'button', 'aria-pressed': String(p === prof), onclick: () => { this.app.audio.play('click'); paint(p); } }, n))), el('p', { class: 'hinweis', role: 'status' }, note),
+      el('div', { class: 'zweispaltig tabelle' }, ACTS.map(([act, n]) => el('div', { class: 'zeile' }, el('span', {}, n), slot(act, 0), Keys.map[prof][act].length ? slot(act, 1) : null))),
+      el('p', { class: 'fest' }, prof === 'solo' ? 'Fest belegt: Maus zielt und schießt, Mausrad und 1 bis 9 wählen die Waffe, Esc öffnet das Menü.' : 'Fest belegt: Esc öffnet das Menü.'),
+      el('button', { type: 'button', class: 'btn klein', onclick: () => { Keys.reset(prof); this.app.audio.play('click'); paint(prof, 'Alles wieder wie am Anfang.'); } }, 'Zurück auf Werkseinstellung'));
+  }
+  /* fängt die nächste Taste ab, solange eine neue Belegung gesucht wird */
+  _catch(e) {
+    this.hasKeys = true; const f = this.fang; if (!f) return; e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return; const say = t => { f.b.closest('#belegung').querySelector('.hinweis').textContent = t; };
+    if (e.code === 'Escape') f.paint(f.prof); else if (e.code === 'Delete' || e.code === 'Backspace') { if (Keys.map[f.prof][f.act][f.i]) Keys.drop(f.prof, f.act, f.i); f.paint(f.prof); }
+    else if (!e.code || /^(Control|Alt|Meta|OS|F\d|ContextMenu)/.test(e.code)) say('Diese Taste gehört dem Browser. Nimm eine andere.');
+    else { const other = Keys.set(f.prof, f.act, f.i, e.code); this.app.audio.play('pick'); f.paint(f.prof, other ? `Getauscht mit „${other}“.` : `${ACTS.find(a => a[0] === f.act)[1]} liegt jetzt auf ${Keys.name(e.code)}.`); }
+  }
+  /* Tastenkappen auf den Knöpfen */
+  caps() {
+    const K = a => Keys.of('solo', a); $('#feuer').dataset.taste = K('fire'); document.querySelectorAll('#beine button').forEach((b, i) => { b.dataset.kappe = K(i ? 'walkR' : 'walkL'); });
+    for (const b of document.querySelectorAll('.jetzt')) b.dataset.taste = K(b.dataset.id); if (this.duo) this.duoBoard();
+  }
   help(back) {
-    const li = (id, t) => el('li', {}, Art.icon(id, 44), el('span', {}, t)), key = (t, ...k) => el('div', {}, el('span', {}, t), el('span', {}, k.flatMap((x, i) => [i ? ' ' : '', el('kbd', {}, x)])));
+    const K = a => Keys.of('solo', a), li = (id, t) => el('li', {}, Art.icon(id, 44), el('span', {}, t)), key = (t, ...k) => el('div', {}, el('span', {}, t), el('span', {}, k.flatMap((x, i) => [i ? ' ' : '', el('kbd', {}, x)])));
     this.dialog([el('h2', {}, 'So geht’s'), el('ul', { class: 'hilfe' },
-      li('kugel', 'Alle schießen gleichzeitig. Zieh irgendwo auf dem Bild: Die Richtung stellt den Winkel ein, die Länge die Kraft.'),
+      li('kugel', TOUCH ? 'Alle schießen gleichzeitig. Zieh auf dem Bild: Das Rohr zeigt zu deinem Finger. Halte Feuer gedrückt: je länger, desto weiter. Loslassen schießt.' : 'Alle schießen gleichzeitig. Das Rohr zeigt zur Maus. Halte die Maustaste oder Feuer gedrückt: je länger, desto weiter. Loslassen schießt.'),
+      li('nase', TOUCH ? 'Waffe wechseln: über die Leiste unten wischen oder eine Waffe antippen. Was in der Mitte steht, wird verschossen.' : 'Waffe wechseln: Mausrad drehen, Zahl drücken oder in der Leiste anklicken.'),
       li('beine', 'Mit Wanderbeinen läuft dein Turm eine Runde lang. Solange Dampf im Kessel ist, weichst du Kugeln einfach aus.'),
       li('feder', 'Sprungfeder und Portalkugel sind Geschosse, die dich selbst versetzen. Wer auf jemandem landet, plättet ihn.'),
       li('kuppel', 'Schutzkuppel und Flickzeug wirken sofort, wenn du sie antippst.'),
       li('maulwurf', 'Wo gegraben wird, rutscht der Hügel nach. Wer ins Wasser fällt, ist raus. Dauert es zu lange, steigt die Flut.'),
       li('brummer', 'Treffer bringen Taler. Zwischen den Runden rüstest du im Zeughaus auf. Abschuss: 1 Stern, Rundensieg: 3 Sterne.')),
-    TOUCH ? null : el('div', { class: 'tasten' }, key('Zielen', '←', '→'), key('Kraft', '↑', '↓'), key('Fein', 'Umschalt'), key('Feuer', 'Leertaste'), key('Waffe', 'Q', 'E'), key('Laufen', 'A', 'D'), key('Schutzkuppel', 'F'), key('Flickzeug', 'R')),
+    TOUCH ? null : el('div', { class: 'tastenliste' }, key('Zielen', 'Maus', K('left'), K('right')), key('Feuer', 'Maustaste', K('fire')), key('Waffe', 'Mausrad', K('prev'), K('next')), key('Laufen', K('walkL'), K('walkR')), key('Fein zielen und laden', K('fine')), key('Schutzkuppel', K('kuppel')), key('Flickzeug', K('flicken'))),
     IOS && !inArtifact() && !navigator.standalone ? el('p', { class: 'merk' }, 'Auf dem iPhone läuft das Spiel im Vollbild, wenn du es über „Teilen“ zum Home-Bildschirm hinzufügst.') : null,
     el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Alles klar'))].filter(Boolean), back);
   }
   menu() {
-    const app = this.app; app.pause(true); const again = () => { this.close(); setTimeout(() => this.menu(), 0); };
+    const app = this.app; app.pause(true);
     const full = document.fullscreenEnabled ? el('button', { class: 'btn', onclick: () => { app.fullscreen(); this.close(); } }, document.fullscreenElement ? 'Vollbild verlassen' : 'Vollbild') : null;
     this.dialog([el('h2', {}, app.multi ? 'Menü' : 'Pause'), app.multi ? el('p', {}, 'Die anderen spielen weiter.') : null, el('div', { class: 'reihe' },
       el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Weiterspielen'),
-      el('button', { class: 'btn', onclick: () => { app.audio.setSfx(!app.audio.sfx); this.tonLabels(); again(); } }, `Ton ${app.audio.sfx ? 'aus' : 'an'}schalten`),
-      el('button', { class: 'btn', onclick: () => { app.audio.setMusic(!app.audio.music); this.tonLabels(); again(); } }, `Musik ${app.audio.music ? 'aus' : 'an'}schalten`),
+      el('button', { class: 'btn', onclick: () => { this.onClose = null; this.settings(() => app.pause(false)); } }, 'Einstellungen'),
       full, el('button', { class: 'btn', onclick: () => { this.onClose = null; this.help(() => app.pause(false)); } }, 'So geht’s'),
       el('button', { class: 'btn rot', onclick: () => { this.close(); app.home(); } }, 'Spiel verlassen'))].filter(Boolean), () => app.pause(false));
   }
@@ -143,7 +172,7 @@ class UI {
       $('#codeHilfe').textContent = app.shareHint; $('#btnTeilen').hidden = !app.shareUrl || inArtifact(); $('#btnTeilen').textContent = TOUCH && navigator.share ? 'Freunde einladen' : 'Link kopieren'; document.querySelector('claude-share').hidden = !inArtifact();
       const w = $('#lobbyWahl'); w.replaceChildren();
       if (host) { w.append(...this.fields(app.opts.raum, (k, v) => app.setRoom(k, v), true), this.choice('Dieses Gerät', [[false, 'spielt mit'], [true, 'zeigt nur das Bild']], () => app.watch, v => app.setWatch(v))); }
-      else w.append(el('div', { class: 'feld' }, el('label', {}, 'Deine Steuerung'), TOUCH ? 'Zum Zielen irgendwo ziehen, mit dem roten Knopf feuern.' : 'Zum Zielen ziehen oder Pfeiltasten benutzen. Leertaste feuert, Q und E wechseln die Waffe, A und D laufen.'), el('button', { class: 'btn', onclick: () => this.help() }, 'So geht’s'));
+      else w.append(el('div', { class: 'feld' }, el('label', {}, 'Deine Steuerung'), TOUCH ? 'Zum Zielen auf dem Bild ziehen. Roten Knopf halten lädt, loslassen schießt. Über die Waffen wischen wechselt sie.' : `Das Rohr folgt der Maus. Maustaste oder ${Keys.of('solo', 'fire')} halten lädt, loslassen schießt. Das Mausrad wechselt die Waffe, ${Keys.of('solo', 'walkL')} und ${Keys.of('solo', 'walkR')} laufen.`), el('button', { class: 'btn', onclick: () => this.settings() }, 'Steuerung einstellen'));
       $('#lobbyStart').hidden = !host;
     }
     const mine = app.uids, rows = m.players.map(p => {
@@ -156,7 +185,7 @@ class UI {
 
   /* ------------------------------------------------------- Gefecht --- */
   battle() { if (this.screen !== 'hud') this.show('hud'); this.count = 0; this.floodT = 0; this.duo = this.app.seats.length > 1; $('#uhr').classList.remove('flut'); $('#uhr').textContent = ''; $('#duo').hidden = !this.duo; $('#ansage').classList.remove('klein'); this.chips(); this.arms(); this.resize(); }
-  resize() { const v = this.app.view, own = this.screen === 'hud' && this.app.seats.length; v.inset = this.screen === 'titel' ? (v.portrait ? (innerHeight - $('#menu').getBoundingClientRect().top + 14) / 0.62 : innerHeight < 560 ? 120 : 110) : !own ? 0 : v.portrait ? 330 : innerHeight < 560 ? 58 : 82; $('#drehen').hidden = !(this.screen === 'hud' && v.portrait && innerWidth < 700 && !Store.get('drehen', 0)); $('#hud').classList.toggle('dreh', !$('#drehen').hidden); }
+  resize() { const v = this.app.view, own = this.screen === 'hud' && this.app.seats.length; v.inset = this.screen === 'titel' ? (v.portrait ? (innerHeight - $('#menu').getBoundingClientRect().top + 14) / 0.62 : innerHeight < 560 ? 120 : 110) : !own ? 0 : v.portrait ? 330 : innerHeight < 560 ? 58 : 82; $('#drehen').hidden = !(this.screen === 'hud' && v.portrait && innerWidth < 700 && !Store.get('drehen', 0)); $('#hud').classList.toggle('dreh', !$('#drehen').hidden); $('#hud').classList.toggle('links', TOUCH && !!this.app.wahl?.links); if (own && !this.duo && $('#waffen').children.length) { this.arms(); const b = $('#waffen [aria-selected=true]'); if (b) { this.rollT = performance.now() + 400; $('#waffen').scrollLeft = this._mid(b); } } }
   chips() {
     // Köpfe statt Namen: die Namen stehen schon über den Türmen. Der Balken zeigt das Leben, auch von Türmen außerhalb des Bildes.
     const m = this.model, dead = this.app.dead; this.bars = new Map();
@@ -166,21 +195,49 @@ class UI {
   arms() {
     const app = this.app, s = app.seats[0], inv = s && this.model.invs[s.pid]; $('#lade').hidden = $('#sofort').hidden = !s || this.duo; if (!s || !inv) return;
     if (this.duo) { this.duoBoard(); return; }
-    const box = $('#waffen'); box.replaceChildren(...app.arms(s).map((id, i) => el('button', { class: 'waffe', 'data-taste': i < 9 ? i + 1 : null, onpointerenter: e => e.pointerType === 'mouse' && this.armInfo(id), onpointerleave: e => e.pointerType === 'mouse' && this.armInfo(null), role: 'option', 'aria-selected': id === s.weapon, 'data-id': id, 'aria-label': `${ITEMS[id].n}${id === 'kugel' ? '' : ', ' + inv.inv[id] + ' übrig'}`, onclick: () => app.choose(s, id) }, Art.icon(id, 40), id === 'kugel' ? null : el('b', {}, String(inv.inv[id])))));
-    $('#sofort').replaceChildren(...['kuppel', 'flicken'].filter(id => inv.inv[id] > 0).map(id => el('button', { class: 'jetzt', 'data-taste': id === 'kuppel' ? 'F' : 'R', title: `${ITEMS[id].n}: ${ITEMS[id].txt}`, 'aria-label': `${ITEMS[id].n} einsetzen, ${inv.inv[id]} übrig`, onclick: () => app.use(s, id) }, Art.icon(id, 38), el('b', {}, String(inv.inv[id])))));
-    $('#hud').style.setProperty('--n', $('#sofort').children.length); this.pickArm(s);
+    if (!app.arms(s).includes(s.weapon)) s.weapon = 'kugel';   // letzte verschossen
+    $('#sofort').replaceChildren(...['kuppel', 'flicken'].filter(id => inv.inv[id] > 0).map(id => el('button', { class: 'jetzt', 'data-id': id, 'data-taste': Keys.of('solo', id), title: `${ITEMS[id].n}: ${ITEMS[id].txt}`, 'aria-label': `${ITEMS[id].n} einsetzen, ${inv.inv[id]} übrig`, onclick: () => app.use(s, id) }, Art.icon(id, 38), el('b', {}, String(inv.inv[id])))));
+    $('#hud').style.setProperty('--n', $('#sofort').children.length);
+    // Gleiche Waffen wie eben: nur die Zahlen ändern, damit ein laufender Wisch nicht abreißt
+    const box = $('#waffen'), ids = app.arms(s), n = id => (id === 'kugel' ? '∞' : String(inv.inv[id])), rad = this._isWheel(ids.length), key = ids.join() + rad;
+    if (key === this.armKey) for (const b of box.children) b.lastChild.textContent = n(b.dataset.id);
+    else {
+      this.armKey = key; this.rad = rad; $('#hud').classList.toggle('rad', rad); this.rollT = performance.now() + 300;   // das Rad läuft im Kreis: drei gleiche Runden, die mittlere zählt
+      box.replaceChildren(...(rad ? [0, 1, 2] : [1]).flatMap(k => ids.map((id, i) => el('button', { class: 'waffe', 'data-taste': i < 9 ? i + 1 : null, onpointerenter: e => e.pointerType === 'mouse' && this.armInfo(id), onpointerleave: e => e.pointerType === 'mouse' && this.armInfo(null), role: 'option', tabindex: k === 1 ? null : -1, 'aria-hidden': k === 1 ? null : 'true', 'data-id': id, 'aria-label': `${ITEMS[id].n}${id === 'kugel' ? '' : ', ' + inv.inv[id] + ' übrig'}`, onclick: e => { this.tapped = e.currentTarget; app.choose(s, id); this.tapped = null; } }, Art.icon(id, 44), el('b', {}, n(id))))));
+      if (rad) { const b = box.children[ids.length + Math.max(0, ids.indexOf(s.weapon))]; box.scrollLeft = this._mid(b); }
+    }
+    this.pickArm(s);
   }
   /* kurz sagen, was die Waffe tut */
   armInfo(id, ms) {
     clearTimeout(this.infoT); const l = $('#lade'); if (!id) { l.classList.remove('info'); return; }
     $('#waffenInfo').textContent = ITEMS[id].txt; l.classList.add('info'); if (ms) this.infoT = setTimeout(() => l.classList.remove('info'), ms);
   }
-  pickArm(s) {
-    if (this.duo) { this.duoBoard(); return; }
-    $('#waffenName').textContent = ITEMS[s.weapon].n; for (const b of $('#waffen').children) { const on = b.dataset.id === s.weapon; b.setAttribute('aria-selected', on); if (on) { const box = $('#waffen'); box.scrollTo({ left: b.offsetLeft - box.offsetLeft - box.clientWidth / 2 + 27, behavior: this.app.view.reduced ? 'auto' : 'smooth' }); } }
+  _isWheel(n) { const l = $('#lade'); return TOUCH && !this.duo && n * 66 + 14 > (l.clientWidth || innerWidth); }
+  _mid(b) { const box = $('#waffen'); return b.offsetLeft + b.offsetWidth / 2 - box.clientWidth / 2; }
+  _nearest(ok = () => true) { const box = $('#waffen'); let best = null, d = 1e9; for (const b of box.children) { const k = Math.abs(this._mid(b) - box.scrollLeft); if (k < d && ok(b)) { d = k; best = b; } } return best; }
+  pickArm(s, swiped) {
+    if (this.duo) { this.duoBoard(); return; } const box = $('#waffen'), inv = this.model.invs[s.pid]; $('#waffenName').replaceChildren(ITEMS[s.weapon].n, s.weapon === 'kugel' || !inv ? '' : el('i', {}, `×${inv.inv[s.weapon]}`));
+    const cur = this.tapped || this._nearest(b => b.dataset.id === s.weapon); for (const b of box.children) b.setAttribute('aria-selected', b === cur); if (!cur || swiped) return;
+    if (Math.abs(this._mid(cur) - box.scrollLeft) > 2) { this.rollT = performance.now() + 450; box.scrollTo({ left: this._mid(cur), behavior: this.app.view.reduced ? 'auto' : 'smooth' }); }
+  }
+  /* Handy: Passen alle Waffen aufs Brett, wählt der Finger im Darüberwischen. Sonst ist das Brett ein Rad, und was in der Mitte rastet, ist geladen. */
+  _wheelBar() {
+    const box = $('#waffen'), touch = () => { this.rollT = 0; }, seat = () => (this.duo ? null : this.app.seats[0]);
+    box.addEventListener('pointerdown', touch); box.addEventListener('touchmove', e => { touch(); const s = seat(), q = e.touches[0]; if (this.rad || !s) return; const b = document.elementFromPoint(q.clientX, box.getBoundingClientRect().top + 40)?.closest?.('.waffe'); if (b) { this.tapped = b; this.app.choose(s, b.dataset.id); this.tapped = null; } }, { passive: true });
+    box.addEventListener('scroll', () => {
+      const s = seat(); if (!this.rad || !s) return; clearTimeout(this.stillT); this.stillT = setTimeout(() => this._recentre(), 160);
+      if (performance.now() < (this.rollT || 0)) return; const b = this._nearest(); if (b && b.getAttribute('aria-selected') !== 'true') { if (b.dataset.id !== s.weapon) this.app.choose(s, b.dataset.id, true); this.pickMark(b); }
+    }, { passive: true });
+  }
+  pickMark(cur) { for (const b of $('#waffen').children) b.setAttribute('aria-selected', b === cur); }
+  /* Rad steht: unbemerkt in die mittlere Runde zurücksetzen */
+  _recentre() {
+    const box = $('#waffen'), n = box.children.length / 3, b = this._nearest(), i = [...box.children].indexOf(b); if (!this.rad || !b || (i >= n && i < 2 * n)) return;
+    const to = box.children[n + (i % n)]; this.rollT = performance.now() + 120; box.style.scrollSnapType = 'none'; box.scrollLeft += this._mid(to) - this._mid(b); box.style.scrollSnapType = ''; if (b.getAttribute('aria-selected') === 'true') this.pickMark(to);
   }
   duoBoard() {
-    const keys = [['A D zielen, W S Kraft, Leertaste Feuer', 'Q E Waffe, Y X laufen, C Kuppel, V Flicken'], ['← → zielen, ↑ ↓ Kraft, Enter Feuer', 'O P Waffe, , . laufen, K Kuppel, L Flicken']];
+    const K = (p, ...a) => a.map(x => Keys.of(p, x)).join(' '), keys = ['duoA', 'duoB'].map(p => [`${K(p, 'left', 'right')} zielen, ${K(p, 'fire')} halten: Feuer`, `${K(p, 'prev', 'next')} Waffe, ${K(p, 'walkL', 'walkR')} laufen, ${K(p, 'kuppel')} Kuppel, ${K(p, 'flicken')} Flicken`]);
     [...$('#duo').children].forEach((box, i) => { const s = this.app.seats[i], inv = s && this.model.invs[s.pid], p = s && this.model.player(s.pid); if (!p || !inv) return; box.style.setProperty('--c', COLORS[p.color].c); box.replaceChildren(Art.icon(s.weapon, 44), el('b', {}, `${ITEMS[s.weapon].n}${s.weapon === 'kugel' ? '' : ` ×${inv.inv[s.weapon]}`}`), el('small', {}, keys[i][0], el('br'), keys[i][1])); });
   }
   shout(big, small, short) { const a = $('#ansage'); a.classList.toggle('klein', !!short); a.replaceChildren(...(big ? [el('span', {}, big)] : []), ...(small ? [el('small', {}, small)] : [])); clearTimeout(this.shoutT); }
@@ -200,19 +257,26 @@ class UI {
     const w = Math.round(S.wind); if (w !== this.windV) { this.windV = w; $('#wind').style.setProperty('--w', clamp(w * 0.85, -50, 50)); $('#wind b').textContent = Math.abs(w) < 3 ? 'still' : w < 0 ? `← ${-w}` : `${w} →`; $('#wind').setAttribute('aria-label', `Wind ${Math.abs(w)} nach ${w < 0 ? 'links' : 'rechts'}`); }
     if (this.floodT && m.live) { const s = Math.ceil((this.floodT - now) / 1000), t = s > 0 && s <= 20 ? `Flut in ${s}` : ''; if (t !== this.clockV && s > 0) { this.clockV = t; $('#uhr').textContent = t; } }
     const s = app.seats[0], t = s && S.towers.find(q => q.id === s.pid), on = !!(t && t.alive && m.live); $('#feuer').hidden = !t || !t.alive || this.duo; $('#lade').hidden = $('#sofort').hidden = !t || !t.alive || this.duo; $('#beine').hidden = !(t && t.alive && t.legs) || this.duo;
-    if (t && !this.duo) { const o = t.cool > 0 ? Math.round((t.cool / t.coolMax) * 100) : 0; if (o !== this.ringV) { this.ringV = o; $('#ring').style.setProperty('--o', o); $('#feuer').classList.toggle('laedt', o > 0 || !on); } else if (!on !== $('#feuer').classList.contains('laedt') && !o) $('#feuer').classList.toggle('laedt', !on); if (t.legs) { $('#dampf i').style.width = t.steam + '%'; $('#dampf').classList.toggle('leer', t.steam < 18); } }
+    if (t && !this.duo) {
+      const o = t.cool > 0 ? Math.round((t.cool / t.coolMax) * 100) : 0, c = s.held ? s.c : 0, F = $('#feuer'), key = `${o}|${Math.round(c * 200)}|${s.mark.toFixed(2)}|${on}|${!!s.shot}|${s.held}`;
+      if (key !== this.gaugeV) { this.gaugeV = key; $('#ring').style.strokeDashoffset = o; $('#glut').style.strokeDasharray = `${c * 75} 200`; $('#glut').style.stroke = mix('#f4b41f', '#ff5a3c', c); $('#marke').style.transform = `rotate(${-135 + s.mark * 270}deg)`; F.classList.toggle('laedt', o > 0 || !on); F.classList.toggle('druck', s.held); F.classList.toggle('wartet', !!s.shot && !s.held); $('#feuer span').textContent = s.held ? String(Math.round(c * 100)) : s.shot ? 'Lädt' : 'Feuer'; }
+      if (t.legs) { $('#dampf i').style.width = t.steam + '%'; $('#dampf').classList.toggle('leer', t.steam < 18); }
+    }
     this.tips(t, on, S);
   }
   tips(t, on) {
-    const app = this.app, s = app.seats[0]; let text = '';
+    const app = this.app, s = app.seats[0], now = performance.now(); let text = '';
     if (app.src?.net?.hostPause) text = 'Der Gastgeber hat das Spiel gerade nicht offen.';
     else if (app.src?.net?.lagging?.()) text = 'Warte auf die Verbindung …';
     else if (!s && app.multi && !app.watch) text = 'Du schaust zu und steigst in der nächsten Runde ein.';
     else if (s && app.seats.every(q => app.dead.has(q.pid)) && !this.model.last) text = app.multi ? 'Dein Turm ist Schutt. Schau, wer übrig bleibt.' : 'Dein Turm ist Schutt. Tippe zum Vorspulen.';
     else if (on && !this.duo) {
-      if (this.tipStep === 0) { text = TOUCH ? 'Zieh irgendwo auf dem Bild, um zu zielen.' : 'Zieh mit der Maus oder nimm die Pfeiltasten, um zu zielen.'; if (s.aimed) this.tipStep = 1; }
-      else if (this.tipStep === 1) { text = TOUCH ? 'Und jetzt der rote Knopf.' : 'Und jetzt Feuer: roter Knopf oder Leertaste.'; if (s.shots) this.tipStep = 2; }
-      else if (this.tipStep === 2 && t.legs) { text = TOUCH ? 'Dein Turm hat Beine! Lauf mit den Pfeilen unten links.' : 'Dein Turm hat Beine! Lauf mit A und D.'; if (t.walking) { this.tipStep = 3; Store.set('tipps', 3); } }
+      const K = a => Keys.of('solo', a), many = app.arms(s).length > 1, next = n => { this.tipStep = n; this.tipT = now + 700; };
+      if (now < (this.tipT || 0)) text = this.tipV;
+      else if (this.tipStep === 0) { text = TOUCH ? 'Zieh auf dem Bild: Das Rohr zeigt zu deinem Finger.' : 'Das Rohr zeigt zur Maus.'; if (s.aimed > 25) next(1); }
+      else if (this.tipStep === 1) { text = TOUCH ? 'Halte Feuer gedrückt: je länger, desto weiter. Loslassen schießt.' : `Maustaste oder ${K('fire')} halten: je länger, desto weiter. Loslassen schießt.`; if (s.shots) next(2); }
+      else if (this.tipStep === 2 && many) { text = TOUCH ? 'Andere Waffe? Wisch über die Leiste unten.' : `Andere Waffe? Mausrad drehen oder ${K('prev')} und ${K('next')}.`; if (s.picks) next(3); }
+      else if (this.tipStep >= 2 && this.tipStep < 4 && t.legs) { text = TOUCH ? 'Dein Turm hat Beine! Lauf mit den Pfeilen.' : `Dein Turm hat Beine! Lauf mit ${K('walkL')} und ${K('walkR')}.`; if (t.walking) { this.tipStep = 4; Store.set('tipps2', 4); } }
     }
     if (text !== this.tipV) { this.tipV = text; if (text) $('#tipp').textContent = text; $('#tipp').classList.toggle('da', !!text); }
   }

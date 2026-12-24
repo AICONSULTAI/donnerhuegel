@@ -275,7 +275,7 @@ class View {
     const cam = this.cam; let gs = this.base, gx, gy; const viewH = this.vh / gs; this.shake = Math.max(0, this.shake - dt * 1.5);
     const bottom = 1016 + (this.inset / gs) * 0.62; gx = this.W / 2; gy = bottom - viewH / 2;
     if (this.vw / gs < this.W - 60) {   // Hochformat: dem eigenen Turm und dem eigenen Schuss folgen
-      const me = S.towers.find(t => ui.meIds.includes(t.id) && t.alive) || S.towers.find(t => t.alive), shot = me && S.shots.find(s => s.o === me.id && s.k !== 'flamme'); let fx = me ? me.x + Math.cos(rad(ui.aim?.[me.id]?.ang ?? me.ang)) * (this.vw / gs) * 0.3 : this.W / 2; if (shot) fx = shot.x; if (ui.pan) fx += ui.pan;
+      const me = S.towers.find(t => ui.meIds.includes(t.id) && t.alive) || S.towers.find(t => t.alive), shot = me && S.shots.find(s => s.o === me.id && s.k !== 'flamme'); let fx = me ? me.x + Math.cos(rad(ui.aim?.[me.id]?.ang ?? me.ang)) * (this.vw / gs) * 0.3 : this.W / 2; if (shot) fx = shot.x; if (ui.still) fx = this.fx ?? fx; this.fx = fx;   // beim Zielen steht das Bild still, sonst liefe es vor dem Finger weg
       const half = this.vw / gs / 2; gx = clamp(fx, half - 30, this.W - half + 30);
     }
     if (this.focus) { this.focus.t += dt; const t = S.towers.find(q => q.id === this.focus.id); if (t) { const k = smooth(sat(this.focus.t / 0.8)) * (this.reduced ? 0.4 : 1); gs = lerp(gs, Math.max(gs * 1.7, 0.62), k); gx = lerp(gx, t.x, k); gy = lerp(gy, t.y - 90, k); } }
@@ -401,8 +401,16 @@ class View {
         last = [x, y]; if (x > 0 && x < this.W && y > this.terrain.at(x)) return true; if (n++ % 4 === 0) { const k = 1 - (tt / max) * (full ? 0.5 : 0.85), r = (2.1 * k + 0.9) * u; c.fillStyle = 'rgba(30,16,40,.45)'; c.beginPath(); c.arc(x, y + 0.8 * u, r + 0.8 * u, 0, TAU); c.fill(); c.fillStyle = '#fff8e6'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); } return false;
       });
       if (full && last) { c.strokeStyle = '#fff8e6'; c.lineWidth = 2 * u; c.beginPath(); c.arc(last[0], last[1], 9 * u, 0, TAU); c.moveTo(last[0] - 14 * u, last[1]); c.lineTo(last[0] + 14 * u, last[1]); c.moveTo(last[0], last[1] - 14 * u); c.lineTo(last[0], last[1] + 14 * u); c.stroke(); }
-      if (ui.dragging) { c.strokeStyle = rgba(col, 0.9); c.lineWidth = 5 * u; c.lineCap = 'round'; c.beginPath(); c.moveTo(mx, my); c.lineTo(mx + cx * a.pow * 1.5, my + cy * a.pow * 1.5); c.stroke(); }
+      if (a.held) this._gauge(c, mx, my, cx, cy, a, u);
     }
+  }
+  /* Druckkegel an der Mündung: wächst, solange Feuer gehalten wird. Der helle Strich zeigt die Kraft vom letzten Schuss. */
+  _gauge(c, x, y, cx, cy, a, u) {
+    const N = 13, L = 150 * u, at = i => 10 * u + (L * i) / (N - 1), R = i => (3.2 + i * 0.72) * u, n = Math.max(1, Math.round(a.c * N)), full = a.c >= 1, shake = full && !this.reduced ? Math.sin(this.t * 60) * 1.2 * u : 0; x -= cy * shake; y += cx * shake;
+    c.fillStyle = 'rgba(30,16,40,.34)'; c.beginPath(); const e = L + 16 * u, p = 6.5 * u, q = 16 * u; c.moveTo(x - cy * p, y + cx * p); c.lineTo(x + cx * e - cy * q, y + cy * e + cx * q); c.lineTo(x + cx * e + cy * q, y + cy * e - cx * q); c.lineTo(x + cy * p, y - cx * p); c.fill();
+    c.fillStyle = INK; for (let i = 0; i < n; i++) { c.beginPath(); c.arc(x + cx * at(i), y + cy * at(i), R(i) + 2 * u, 0, TAU); c.fill(); }
+    for (let i = 0; i < n; i++) { c.fillStyle = i / (N - 1) < 0.5 ? mix('#fff3dc', '#f4b41f', (i / (N - 1)) * 2) : mix('#f4b41f', '#e2412f', (i / (N - 1)) * 2 - 1); c.beginPath(); c.arc(x + cx * at(i), y + cy * at(i), R(i), 0, TAU); c.fill(); }
+    const m = 10 * u + L * a.mark, w = 15 * u; c.lineCap = 'round'; for (const [col, lw] of [[INK, 6], ['#fff3dc', 2.6]]) { c.strokeStyle = col; c.lineWidth = lw * u; c.beginPath(); c.moveTo(x + cx * m - cy * w, y + cy * m + cx * w); c.lineTo(x + cx * m + cy * w, y + cy * m - cx * w); c.stroke(); }
   }
   _drawShots(c, S, dt) {
     const live = new Set(), big = clamp(0.62 / this.cam.s, 1.05, 1.7);
@@ -491,7 +499,10 @@ class View {
       if (v.sayT > 0) { const a = Math.min(1, v.sayT * 4, (2.4 - v.sayT) * 8), f = clamp(16 * s + 6, 13, 18); c.font = `800 ${f}px ${FONT}`; const tw = c.measureText(v.say).width + 20, bx = clamp(x, tw / 2 + 6, this.vw - tw / 2 - 6), by = Math.max(54, y - fs - 34); c.save(); c.translate(bx, by); c.scale(a, a); c.fillStyle = '#fffaf0'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.roundRect(-tw / 2, -f, tw, f * 1.75, 9); c.fill(); c.stroke(); c.beginPath(); c.moveTo(-6, f * 0.74); c.lineTo(clamp(x - bx, -tw / 3, tw / 3), f * 1.35); c.lineTo(7, f * 0.74); c.fill(); c.fillStyle = INK; c.fillText(v.say, 0, f * 0.24); c.restore(); }
     }
     for (const q of S.shots) if (q.k !== 'flamme') { const [x, y] = this.toScreen(q.x, q.y); if (y < -4 && x > -30 && x < this.vw + 30) { const k = clamp(1 + y / 900, 0.45, 1), xx = clamp(x, 14, this.vw - 14), R = this.roster.get(q.o), yy = 60; c.fillStyle = R ? COLORS[R.color].c : '#fff'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(xx, yy - 11 * k); c.lineTo(xx + 9 * k, yy + 6 * k); c.lineTo(xx - 9 * k, yy + 6 * k); c.closePath(); c.fill(); c.stroke(); } }
-    if (ui.dragging) for (const id of ui.meIds) { const t = S.towers.find(q => q.id === id), a = ui.aim?.[id]; if (!t || !t.alive || !a) continue; const [x, y] = this.toScreen(t.x, t.y - PIVOT); const right = Math.cos(rad(a.ang)) > 0, side = right ? (x < 110 ? 1 : -1) : x > this.vw - 110 ? -1 : 1, tx = x + side * 74; c.font = `800 21px ${FONT}`; c.lineWidth = 5; c.strokeStyle = INK; const s1 = `${Math.round(right ? a.ang : 180 - a.ang)}°`, s2 = `Kraft ${Math.round(a.pow)}`; c.strokeText(s1, tx, y - 6); c.fillStyle = '#ffe9a8'; c.fillText(s1, tx, y - 6); c.font = `800 14px ${FONT}`; c.strokeText(s2, tx, y + 12); c.fillStyle = '#fff'; c.fillText(s2, tx, y + 12); }
+    if (ui.dragging) for (const id of ui.meIds) {   // Winkel neben dem Turm, beim Laden die Kraft an der Spitze des Kegels
+      const t = S.towers.find(q => q.id === id), a = ui.aim?.[id]; if (!t || !t.alive || !a) continue; const w = rad(a.ang), right = Math.cos(w) > 0, [x, y] = this.toScreen(t.x, t.y - PIVOT - this._v(id).lift), r = a.held ? BARREL * this.cam.s + 196 : 0, side = right ? (x < 110 ? 1 : -1) : x > this.vw - 110 ? -1 : 1;
+      const tx = a.held ? clamp(x + Math.cos(w) * r, 40, this.vw - 40) : x + side * 74, ty = a.held ? clamp(y - Math.sin(w) * r, 74, this.vh - 150) : y, f = a.held ? 30 : 21, s1 = a.held ? String(Math.round(a.c * 100)) : `${Math.round(right ? a.ang : 180 - a.ang)}°`; c.font = `800 ${f}px ${FONT}`; c.lineWidth = 6; c.strokeStyle = INK; c.strokeText(s1, tx, ty + f * 0.32); c.fillStyle = a.held && a.c >= 1 ? '#ff8f6b' : '#ffe9a8'; c.fillText(s1, tx, ty + f * 0.32);
+    }
   }
   _drawScreen(c) {
     if (this.hurt > 0) { const g = this.c.createRadialGradient(this.vw / 2, this.vh / 2, Math.min(this.vw, this.vh) * 0.35, this.vw / 2, this.vh / 2, Math.max(this.vw, this.vh) * 0.62); g.addColorStop(0, 'rgba(226,40,40,0)'); g.addColorStop(1, `rgba(226,30,40,${0.55 * this.hurt})`); c.fillStyle = g; c.fillRect(0, 0, this.vw, this.vh); }
