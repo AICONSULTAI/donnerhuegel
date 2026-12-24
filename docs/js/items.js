@@ -20,8 +20,8 @@ const ITEMS = {
   strudel:   { n: 'Strudel',       g: 'schuss', price: 800,  pack: 1, reload: 4.2, r: 130, d: 30, txt: 'Verschluckt Erde, Kugeln und Türme.' },
   sonne:     { n: 'Sonnensturz',   g: 'schuss', price: 1200, pack: 1, reload: 5.0, r: 235, d: 80, txt: 'Danach ist da kein Hügel mehr.' },
 
-  beine:     { n: 'Wanderbeine',   g: 'gang',   price: 450,  pack: 1, runde: true, txt: 'Dein Turm läuft! Eine Runde lang, solange Dampf im Kessel ist.' },
-  feder:     { n: 'Sprungfeder',   g: 'gang',   price: 250,  pack: 2, reload: 2.4, r: 0, d: 20, txt: 'Du bist die Kugel: hüpf, wohin du zielst, und plätte, wer dort steht.' },
+  beine:     { n: 'Wanderbeine',   g: 'gang',   price: 450,  pack: 1, runde: true, txt: 'Dein Turm läuft! Gilt eine Runde, solange Dampf da ist.' },
+  feder:     { n: 'Sprungfeder',   g: 'gang',   price: 250,  pack: 2, reload: 2.4, r: 0, d: 20, txt: 'Hüpf, wohin du zielst, und plätte, wer dort steht.' },
   portal:    { n: 'Portalkugel',   g: 'gang',   price: 300,  pack: 2, reload: 2.4, r: 0, d: 0,  txt: 'Wo sie landet, stehst du.' },
   wall:      { n: 'Erdwall',       g: 'gang',   price: 150,  pack: 3, reload: 2.0, r: 0, d: 0,  txt: 'Schüttet einen Hügel auf. Als Deckung oder als Gemeinheit.' },
 

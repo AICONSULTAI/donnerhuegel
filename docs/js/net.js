@@ -142,6 +142,7 @@ class HostNet {
     this.acc += dt; if (this.acc < (this.m.phase === 'battle' ? 0.058 : 0.16)) return; this.acc = 0; this.flush();
   }
   flush() {
+    if (this.over) return;   // nach dem Abschied nichts mehr senden: im Raum zählt nur der letzte Stand, eine Pause würde ihn überschreiben
     // Ab der ältesten noch nicht quittierten Nummer senden. Wer hängt, während andere vorankommen,
     // fliegt aus dem Fenster und holt sich später selbst einen vollen Abgleich.
     const now = this.now(), t = performance.now(), need = P => (P.ack === -1 ? P.from : P.ack + 1), first = this.log[0]?.[0] ?? this.seq + 1;
@@ -158,7 +159,7 @@ class HostNet {
     for (const l of todo) { const b = bytes(l) + 1; if (size + b > lim) break; o.e.push(l); size += b; }
     this.maxSize = Math.max(this.maxSize || 0, size); this.link.send(o);
   }
-  close() { this.link.send({ v: PROTO, h: 1, bye: 1, t: this.now(), e: [] }); setTimeout(() => this.link.close(), 250); }
+  close() { if (this.over) return; this.over = true; this.link.send({ v: PROTO, h: 1, bye: 1, t: this.now(), e: [] }); setTimeout(() => this.link.close(), 250); }
 }
 const CLIENT_CMDS = ['fire', 'use', 'buy', 'back', 'ready', 'say'];
 

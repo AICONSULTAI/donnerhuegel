@@ -156,7 +156,7 @@ class Match {
     const t = this.sim && this.sim.tower(pid);
     switch (name) {
       case 'fire':
-        if (t && this.phase === 'battle') { this.input(pid, { ang: a[1], pow: a[2], weapon: a[0], move: t.move }); this.sim.fire(t, a[0]); }
+        if (t && this.phase === 'battle') { this.input(pid, { ang: a[1], pow: a[2], weapon: a[0], move: t.move }); this.sim.fire(t, a[0]); if (this.sim.live) this.calm = 0; }
         break;
       case 'use': if (t && this.phase === 'battle') this.sim.use(t, a[0]); break;
       case 'buy': if (this.phase === 'shop' && this._buy(p, a[0])) this._inv(p); break;
@@ -175,9 +175,10 @@ class Match {
       const sim = this.sim;
       if (!sim.live && !this.ending) { this.timer -= dt; if (this.timer <= 0) { sim.live = true; this.emit('go'); } }
       this.acc = Math.min(this.acc + dt * this.scale, 0.2);
+      if (this.calm > 0 && sim.live) this.calm -= dt;   // allererste Partie: die Computer warten auf deinen ersten Schuss
       while (this.acc >= TICK) {
         this.acc -= TICK;
-        for (const p of this.players) if (p.bot) {
+        if (!(this.calm > 0)) for (const p of this.players) if (p.bot) {
           const t = sim.tower(p.id);
           if (t) p.bot.update(sim, t, this.cfg.attract ? ATTRACT_INV : p.inv, TICK, { fire: id => sim.fire(t, id), use: id => sim.use(t, id) });
         }

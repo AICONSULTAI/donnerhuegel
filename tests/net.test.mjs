@@ -26,3 +26,12 @@ function run({ limit, loss, humans, rounds, seconds }) {
   for (const c of cs) resyncs += (c.syncs || 0) - 1; assert.ok(cs.every(c => c.model?.me), 'nicht alle sitzen im Turm'); assert.ok(checks > 5); assert.equal(same, checks, 'Gelände weicht ab'); return { größtesPaket: biggest, Grenze: limit, Vergleiche: checks, Nachgleiche: resyncs };
 }
 for (const [n, o] of [['Claude-Raum, 5 % Verlust', { limit: 3900, loss: 0.05, humans: 6, rounds: 3, seconds: 200 }], ['WLAN', { limit: 60000, loss: 0, humans: 4, rounds: 3, seconds: 120 }], ['schlechter Empfang, 25 % Verlust', { limit: 3900, loss: 0.25, humans: 5, rounds: 5, seconds: 160 }]]) console.log('ok ', n, JSON.stringify(run(o)));
+
+/* Beim Schließen feuert der Browser in derselben Millisekunde erst „Seite geht zu“ und dann „unsichtbar“.
+   Der Abschied muss das letzte Paket bleiben, sonst halten die anderen den Gastgeber 90 s lang für pausiert. */
+{
+  const sent = [], m = new Match({ cpu: 1, rounds: 3, multi: true }, ev => net.event(ev)), net = new HostNet({ id: 'gastgeber', limit: 3900, delay: 150, send: o => sent.push(o), close() {} }, m);
+  m.addPlayer({ uid: 'host0000', name: 'Gastgeber', color: 0, design: 0 }); m.fillBots(); m.start(); for (let i = 0; i < 60; i++) { clock += 16; m.tick(1 / 60); net.tick(1 / 60); }
+  assert.ok(sent.length > 3 && !sent.at(-1).bye); net.close(); m.paused = true; net.flush(); for (let i = 0; i < 60; i++) { clock += 16; net.tick(1 / 60); } net.close();
+  assert.equal(sent.filter(o => o.bye).length, 1); assert.equal(sent.at(-1).bye, 1, 'nach dem Abschied kam noch ein Paket'); console.log('ok  Abschied bleibt das letzte Paket');
+}

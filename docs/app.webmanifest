@@ -1,0 +1,16 @@
+{
+  "name": "Donnerhügel",
+  "short_name": "Donnerhügel",
+  "description": "2D-Artillerie in Echtzeit mit Türmen, die weglaufen können.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#0f474c",
+  "theme_color": "#0f474c",
+  "icons": [
+    { "src": "bilder/symbol-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "bilder/symbol-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "bilder/symbol-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

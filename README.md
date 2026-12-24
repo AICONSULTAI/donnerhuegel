@@ -5,6 +5,7 @@
 - allein gegen 1 bis 5 Computertürme in drei Stärken
 - bis zu 6 Leute auf Handys und Laptops, bunt gemischt, über Raumcode oder QR-Code
 - zu zweit an einer Tastatur
+- Einladung per Link, der auch in Chats mit Vorschaubild erscheint; auf dem Handy als App auf den Startbildschirm legbar
 - 25 Dinge im Zeughaus, davon vier, mit denen man die Stellung wechselt: Wanderbeine, Sprungfeder, Portalkugel, Erdwall
 - 6 Landschaften, Gelände, Grafik, Musik und Geräusche entstehen im Browser
 
@@ -54,6 +55,16 @@ Liefert die Seite aus und leitet die Räume über ein Durable Object weiter. Fun
 | `ui.js`, `main.js` | Bedienung und Ablauf |
 
 Der Gastgeber rechnet, alle anderen bekommen Ereignisse und Schnappschüsse. Schließt der Gastgeber die Seite oder sperrt er länger sein Handy, endet die Partie; am besten eröffnet jemand am Laptop. Fällt jemand anderes aus, übernimmt der Computer den Turm, bis die Person zurück ist.
+
+## Ändern und veröffentlichen
+
+Nach jeder Änderung an Skripten oder Stilen einmal ausführen, sonst schlägt `npm test` fehl:
+
+```bash
+npm run version:setzen
+```
+
+Das setzt neue Kürzel an die Dateinamen. Ohne sie könnten Leute nach einem Update zehn Minuten lang alte und neue Teile gemischt laden. Jeder Push auf `main` geht danach von selbst auf die GitHub-Seite. Zieht das Spiel auf eine andere Adresse um, gehören die `og:`-Zeilen in `docs/index.html` angepasst.
 
 ## Tests
 

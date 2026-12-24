@@ -64,7 +64,7 @@ class App {
     if (TOUCH && !inArtifact() && !document.fullscreenElement) this.fullscreen(); this.awake();
   }
   startSolo() {
-    Store.del('save'); const m = new Match({ ...this.opts, raum: undefined }), src = new HostSource(m); this._begin(src, false, true, [this.me.uid]); m.addPlayer(this.me); m.start();
+    Store.del('save'); const m = new Match({ ...this.opts, raum: undefined }), src = new HostSource(m); if (this.ui.tipStep < 2) m.calm = 14; this._begin(src, false, true, [this.me.uid]); m.addPlayer(this.me); m.start();
   }
   startDuo() {
     Store.del('save'); const o = this.opts, m = new Match({ ...o, raum: undefined, duo: true, cpu: Math.min(o.cpu, 4) }), src = new HostSource(m), b = this.me.uid + 'b'; this._begin(src, false, true, [this.me.uid, b]);
@@ -88,13 +88,19 @@ class App {
     try {
       let link; try { link = await openLink(code, true); } catch (e) { if (!e.taken) throw e; link = await openLink(code = newCode(), true); }
       const m = new Match({ ...this.opts.raum, multi: true }), src = new HostSource(m); this._begin(src, true, true, [this.me.uid]); this.code = code; await this._share(); m.addPlayer(this.me); m.fillBots(); src.attach(link); link.onDown = t => this.lost(t);
-      this.phase = 'lobby'; m.emit('cfg', m._cfg()); this.ui.lobby();
+      this.phase = 'lobby'; m.emit('cfg', m._cfg()); this.ui.lobby(); this._whoami();
     } catch (e) { this.ui.toast(e.message, 7000); } finally { this.busy = false; b.textContent = old; b.disabled = false; }
   }
   async join(raw) {
     const code = cleanCode(raw); if (code.length !== 4) { this.ui.toast('Der Code hat vier Buchstaben.'); return; } if (this.busy) return; this.busy = true; this.audio.unlock(); this.ui.toast('Betrete Raum ' + code + ' …', 2500);
-    try { const link = await openLink(code, false), src = new ClientSource(link, this.me); this._begin(src, true, false, [this.me.uid]); this.code = code; history.replaceState(null, '', '#spiel-' + code.toLowerCase()); await this._share(); $('#meldung').classList.remove('da'); link.onDown = t => this.lost(t); this.phase = 'lobby'; this.ui.lobby(); }
+    try { const link = await openLink(code, false), src = new ClientSource(link, this.me); this._begin(src, true, false, [this.me.uid]); this.code = code; history.replaceState(null, '', '#spiel-' + code.toLowerCase()); await this._share(); $('#meldung').classList.remove('da'); link.onDown = t => this.lost(t); this.phase = 'lobby'; this.ui.lobby(); this._whoami(); }
     catch (e) { this.ui.toast(e.message, 7000); } finally { this.busy = false; }
+  }
+  _whoami() { if (!Store.get('ich', null)) this.ui.profile([], true); }   // wer zum ersten Mal mitspielt, stellt sich kurz vor
+  async share() {
+    const url = this.shareUrl; if (!url) return;
+    if (TOUCH && navigator.share) { try { await navigator.share({ title: 'Donnerhügel', text: `Komm auf den Hügel! Raumcode ${this.code}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); this.ui.toast('Link kopiert. Schick ihn deinen Leuten.'); } catch { this.ui.toast(url, 9000); }
   }
   async _share() {
     const tag = '#spiel-' + this.code.toLowerCase(), pub = document.querySelector('meta[name="dh-artefakt"]')?.content || '';
@@ -115,7 +121,7 @@ class App {
     this.seats = this.uids.map((u, i) => { const p = this.model.players.find(q => q.uid === u); if (!p) return null; const old = this.seats.find(s => s.pid === p.id); return old || { pid: p.id, i, ang: 60, pow: 55, weapon: 'kugel', walk: 0, move: 0, held: false, want: 0, lock: 0, init: true, shots: 0, aimed: false, hold: 0 }; }).filter(Boolean);
   }
   arms(s) { const inv = this.model.invs[s.pid]; return FIREABLE.filter(id => id === 'kugel' || inv?.inv[id] > 0); }
-  choose(s, id) { if (!s) return; s.weapon = id; this.audio.play('pick'); this.ui.pickArm(s); }
+  choose(s, id) { if (!s) return; s.weapon = id; this.audio.play('pick'); this.ui.pickArm(s); if (!this.ui.duo) this.ui.armInfo(id, 2600); }
   cycle(s, d) { const a = this.arms(s), i = a.indexOf(s.weapon); this.choose(s, a[(i + d + a.length) % a.length]); }
   use(s, id) { if (s && this.model.invs[s.pid]?.inv[id] > 0) this.src.cmd(s.pid, 'use', id); }
   say(i) { if (this.seats[0]) this.src.cmd(this.seats[0].pid, 'say', i); }
@@ -181,7 +187,7 @@ class App {
   }
   enter(phase) {
     this.phase = phase; const ui = this.ui; this.audio.mode = phase === 'battle' ? 'battle' : 'title'; this.audio.panic = false;
-    if (phase === 'lobby') ui.lobby(); else if (phase === 'battle') { this.bg = null; this.audio.song = this.view.B.song || 0; ui.battle(); } else if (phase === 'shop') { ui.shop(); this._save(); } else if (phase === 'final') { if (!this.multi) Store.del('save'); if (this.model.final) ui.final(); }
+    if (phase === 'lobby') ui.lobby(); else if (phase === 'battle') { if (this.multi) ui.close(); this.bg = null; this.audio.song = this.view.B.song || 0; ui.battle(); } else if (phase === 'shop') { ui.shop(); this._save(); } else if (phase === 'final') { if (!this.multi) Store.del('save'); if (this.model.final) ui.final(); }
     if (phase === 'lobby' && !this.bg) this.demo(); this.resize();
   }
   _save() { if (this.src?.match && !this.multi && this.phase === 'shop') Store.set('save', this.src.match.save()); }

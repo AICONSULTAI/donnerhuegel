@@ -4,6 +4,7 @@
      node tests/browser.test.mjs raum       dasselbe über einen nachgebauten Claude-Raum
      node tests/browser.test.mjs pages      dasselbe als statische Seite wie auf GitHub, Browser zu Browser
                                             (holt den Vermittlungsserver per npx)
+     node tests/browser.test.mjs neu        zum ersten Mal da: Einladung, Namensabfrage, ruhiger Start, Laden
      node tests/browser.test.mjs allein     Einzelspiel, Tastatur, Zweierspiel, Weiterspielen */
 import { createRequire } from 'node:module'; import { spawn } from 'node:child_process'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import fs from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -21,18 +22,19 @@ const FAKE_ROOM = () => {
   const join = async name => {
     let mine = {}, dirty = false, fn = null; const peers = new Map(), pend = { joined: [], updated: [], left: [] }; window.__raum = { groesste: 0, abgelehnt: [], gesendet: 0 };
     const S = (p, presence) => ({ peer: p, by: null, isMe: p === me, sameTab: p === me, kind: 'viewer', guest: false, presence, updatedAt: Date.now() }); pend.joined.push(S(me, {}));
-    const say = m => chan.postMessage({ name, from: me, ...m });
+    const say = m => window.__raum.absturz || chan.postMessage({ name, from: me, ...m });
     const hear = e => { const m = e.data; if (m.name !== name) return; if (m.bye) { if (peers.delete(m.from)) pend.left.push(S(m.from, {})); return; } if (Math.random() < 0.03) return; const neu = !peers.has(m.from); peers.set(m.from, m.p); pend[neu ? 'joined' : 'updated'].push(S(m.from, m.p)); if (neu) say({ p: mine }); }; chan.addEventListener('message', hear);
     const t = setInterval(() => { if (dirty) { dirty = false; window.__raum.gesendet++; say({ p: mine }); } if (fn && (pend.joined.length || pend.updated.length || pend.left.length)) { const c = { peers: [], joined: pend.joined.splice(0), updated: pend.updated.splice(0), left: pend.left.splice(0) }; fn(c); } }, 33);
-    addEventListener('pagehide', () => window.__raum.absturz || say({ bye: 1 })); say({ p: mine });
+    addEventListener('pagehide', () => say({ bye: 1 })); say({ p: mine });
     return { name, onPeers: f => { fn = f; return () => { fn = null; }; }, peers: () => [], presence: async patch => { const n = { ...mine }; for (const [k, v] of Object.entries(patch)) if (v === null) delete n[k]; else n[k] = v; try { check(n); const b = new TextEncoder().encode(JSON.stringify(n)).length; window.__raum.groesste = Math.max(window.__raum.groesste, b); if (b > 4096) throw 'zu groß ' + b; } catch (e) { window.__raum.abgelehnt.push(String(e)); throw Object.assign(new Error(e), { code: 'invalid_argument' }); } mine = structuredClone(n); dirty = true; }, leave: async () => { say({ bye: 1 }); clearInterval(t); chan.removeEventListener('message', hear); } };
   };
   window.claude = { use: async n => (n === 'room' ? { join } : null) };
 };
 
-async function open(name, opt, { ctx, url = URL0, fake, peer } = {}) {
+async function open(name, opt, { ctx, url = URL0, fake, peer, neu } = {}) {
   const c = ctx || (await browser.newContext(opt)), p = await c.newPage(); if (ctx) await p.setViewportSize(opt.viewport);
   p.on('pageerror', e => fails.push(`${name}: ${e.stack.split('\n').slice(0, 3).join(' | ')}`)); p.on('console', m => m.type() === 'error' && fails.push(`${name} Konsole: ${m.text()}`));
+  if (!neu) await p.addInitScript(n => { localStorage['dh.ich'] ??= JSON.stringify({ name: n }); }, name.slice(0, 14));   // sonst fragt das Spiel beim ersten Raum nach dem Namen
   if (fake) await p.addInitScript(FAKE_ROOM); if (peer) await p.addInitScript(port => { window.DH_PEER = { host: '127.0.0.1', port, path: '/', secure: false }; }, peer); await p.goto(url); await p.waitForFunction('window.app', null, { timeout: 15000 }); return p;
 }
 const shot = (p, n) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}.png` });
@@ -42,7 +44,7 @@ const say = (part, t) => console.log(`${part.padEnd(7)} ${t}`);
 /* wie GitHub Pages: nur Dateien, unter einem Unterordner, kein Server dahinter */
 async function pages() {
   const { createServer } = await import('node:http'), pub = fileURLToPath(new URL('../docs/', import.meta.url)), T = { html: 'text/html', js: 'text/javascript', css: 'text/css' }, peer = PORT + 5000;
-  const web = createServer((q, r) => { const m = q.url.match(/^\/donnerhuegel\/([\w/.-]*)$/), f = m && !m[1].includes('..') && pub + (m[1] || 'index.html'); if (!f || !fs.existsSync(f)) { r.writeHead(q.url === '/ws/da' ? 200 : 404).end(''); return; } r.writeHead(200, { 'content-type': T[f.split('.').pop()] || 'text/plain' }).end(fs.readFileSync(f)); }).listen(PORT + 4500);
+  const web = createServer((q, r) => { const m = q.url.split('?')[0].match(/^\/donnerhuegel\/([\w/.-]*)$/), f = m && !m[1].includes('..') && pub + (m[1] || 'index.html'); if (!f || !fs.existsSync(f)) { r.writeHead(q.url === '/ws/da' ? 200 : 404).end(''); return; } r.writeHead(200, { 'content-type': T[f.split('.').pop()] || 'text/plain' }).end(fs.readFileSync(f)); }).listen(PORT + 4500);
   const ps = spawn('npx', ['--yes', '-p', 'peer@1.0.2', 'peerjs', '--port', peer, '--path', '/', '--host', '127.0.0.1'], { stdio: 'ignore', detached: true });
   try { for (let i = 0; i < 80; i++) { if (await fetch(`http://127.0.0.1:${peer}/peerjs/id`).then(r => r.ok).catch(() => false)) break; await new Promise(r => setTimeout(r, 250)); } await multi('pages', false, { url: `http://localhost:${PORT + 4500}/donnerhuegel/`, peer }); } finally { web.close(); process.kill(-ps.pid); }
 }
@@ -62,7 +64,7 @@ async function multi(part, fake, extra) {
   await B.mouse.move(box.x + 30, box.y + 30); await B.mouse.down(); await until(H, ([id, x]) => Math.abs(app.src.match.sim.tower(id).x - x) > 12 || !app.src.match.sim.tower(id).alive, [pb, x0], 5000); await shot(B, part + '_lauf'); await B.mouse.up(); say(part, 'Turm läuft per Handy');
   for (let i = 0; i < 5; i++) { await Promise.all(all.map((p, j) => p.evaluate(([i, j]) => { const s = app.seats[0]; s.ang = 45 + ((i * 37 + j * 50) % 90); s.pow = 35 + ((i * 23) % 40); app.press(s); s.held = false; }, [i, j]))); await H.waitForTimeout(700); }
   await H.evaluate(() => { app.src.match.paused = true; }); await H.waitForTimeout(900);
-  const sum = await Promise.all(all.map(p => p.evaluate(() => { const S = app.src.state(); return JSON.stringify([app.view.terrain.checksum(), S.towers.map(t => [t.id, Math.ceil(t.hp), Math.round(t.x)])]); }))); assert.equal(new Set(sum).size, 1, 'Stände weichen ab: ' + sum.join('\n')); say(part, 'Gelände, Leben und Plätze überall gleich'); await H.evaluate(() => { app.src.match.paused = false; });
+  const sum = await Promise.all(all.map(p => p.evaluate(() => { const S = app.src.state(); return JSON.stringify([app.view.terrain.checksum(), S.towers.map(t => [t.id, Math.ceil(t.hp), Math.round(t.x * 10)])]); }))); assert.equal(new Set(sum).size, 1, 'Stände weichen ab: ' + sum.join('\n')); say(part, 'Gelände, Leben und Plätze überall gleich'); await H.evaluate(() => { app.src.match.paused = false; });
   await B.reload(); await until(B, 'window.app&&(app.phase==="battle"||app.phase==="shop")&&app.seats.length===1'); assert.equal(await B.evaluate('app.seats[0].pid'), pb); await H.waitForTimeout(600);
   const g = await Promise.all([H, B].map(p => p.evaluate('app.view.terrain.checksum()'))); if (await H.evaluate('app.phase==="battle"')) { await H.evaluate(() => { app.src.match.paused = true; }); await H.waitForTimeout(700); const h = await Promise.all([H, B].map(p => p.evaluate('app.view.terrain.checksum()'))); assert.equal(h[0], h[1], 'Gelände nach Neuladen'); await H.evaluate(() => { app.src.match.paused = false; }); } void g; say(part, 'nach Neuladen zurück im eigenen Turm');
   await H.evaluate(() => { const s = app.src.match.sim; if (!s.over) for (const t of s.towers.slice(1)) if (t.alive) s.hurt(t, 999, 0, 'kugel'); }); await Promise.all(all.map(p => until(p, 'app.phase==="shop"')));
@@ -90,7 +92,20 @@ async function ganz(part) {   // eine ganze Partie im Zeitraffer bis zur Siegere
   await until(p, 'app.phase==="final"', null, 55000); await p.evaluate('clearInterval(window.__t)'); await p.waitForTimeout(500); await shot(p, 'finale'); await p.click('#btnNochmal'); await until(p, 'app.model.round===1&&app.phase==="battle"'); say(part, 'ganze Partie bis zum Sieger, Revanche');
 }
 
-const PARTS = { server: () => multi('server', false), raum: () => multi('raum', true), pages, allein: () => Promise.all([solo('allein'), duo('duo'), ganz('ganz')]) };
+/* Jemand ist zum ersten Mal da: bekommt den Link, stellt sich vor, spielt; und das Bild bleibt auf jedem Gerät frei */
+async function neu(part) {
+  const H = await open('Gastgeberin', { ...LAPTOP, permissions: ['clipboard-read', 'clipboard-write'] }); await H.click('#btnRaum'); await until(H, 'app.phase==="lobby"'); await H.click('#btnTeilen'); await until(H, () => document.querySelector('#meldung').textContent.startsWith('Link kopiert')); const link = await H.evaluate(() => navigator.clipboard.readText()), code = await H.evaluate('app.code'); assert.ok(link.endsWith('#spiel-' + code.toLowerCase()), link); say(part, 'Einladungslink kopiert');
+  const N = await open('Neuling', HANDY, { neu: true, url: URL0 + '#spiel-' + code.toLowerCase() }); await until(N, () => document.querySelector('#dialog').open); assert.equal(await N.textContent('#dialog h2'), 'Wer bist du?'); await N.fill('#pname', 'Frieda'); await N.click('#dialog .btn.gruen'); await until(H, 'app.model.players.some(p=>p.name==="Frieda")'); say(part, 'stellt sich vor, Name kommt an');
+  await N.locator('#spieler .btn').click(); await H.click('#lobbyStart'); await until(N, 'app.phase==="battle"&&!app.ui.blocked'); say(part, 'offener Dialog geht zu, wenn die Runde beginnt'); await Promise.all([H.close(), N.close()]);
+  // ruhiger Start: in der allerersten Partie schießt niemand, bevor man selbst geschossen hat
+  const p = await open('Erste Partie', HANDY, { neu: true }); await p.click('#btnSolo'); await until(p, 'app.model.live'); await p.waitForTimeout(3500); assert.ok(await p.evaluate('app.src.match.sim.shots.length===0&&app.src.match.sim.towers.every(t=>t.cool<=0)'), 'Computer schießen zu früh'); await p.click('#feuer', { delay: 40 }); await until(p, 'app.src.match.sim.towers.slice(1).some(t=>t.cool>0)', null, 12000); say(part, 'Computer warten auf den ersten Schuss');
+  await p.evaluate(() => { const s = app.src.match.sim; s.hurt(s.towers[1], s.towers[1].hp * 0.5, 0, 'kugel'); }); await until(p, () => { const w = parseFloat(document.querySelectorAll('.kopf u i')[1].style.width); return w > 5 && w < 60; }); say(part, 'Lebensbalken in der Kopfleiste');
+  // Turm unter der Leiste: sie wird durchsichtig
+  await p.evaluate(() => { window.__h = setInterval(() => { const t = app.src.match.sim.towers[1], v = app.view, r = document.querySelector('#chips').getBoundingClientRect(); t.x = (r.left + 60 - v.ox) / v.cam.s; t.y = (r.bottom + 10 - v.oy) / v.cam.s; t.vy = 0; }, 8); }); await until(p, () => document.querySelector('#chips').classList.contains('blass')); await p.evaluate('clearInterval(window.__h)'); say(part, 'Leiste gibt den Blick auf Türme frei');
+  await p.evaluate(() => { const s = app.src.match.sim; for (const t of s.towers.slice(1)) s.hurt(t, 999, 0, 'kugel'); }); await until(p, 'app.phase==="shop"'); for (const g of ['schuss', 'sofort', 'runde', 'gang']) { await p.click(`#gruppen [data-g=${g}]`); await until(p, g => document.querySelector('#gruppen [aria-pressed=true]').dataset.g === g, g, 4000); } say(part, 'Sprungmarken im Zeughaus');
+}
+
+const PARTS = { server: () => multi('server', false), raum: () => multi('raum', true), pages, neu: () => neu('neu'), allein: () => Promise.all([solo('allein'), duo('duo'), ganz('ganz')]) };
 const want = process.argv.slice(2), run = Object.entries(PARTS).filter(([n]) => !want.length || want.includes(n));
 const res = await Promise.allSettled(run.map(([, f]) => f())); res.forEach((r, i) => { if (r.status === 'rejected') fails.push(`${run[i][0]}: ${r.reason.stack.slice(0, 900)}`); });
 await browser.close(); srv.kill(); if (fails.length) { console.log('\nFEHLER\n' + fails.join('\n')); process.exit(1); } console.log('\nalles in Ordnung');

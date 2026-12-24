@@ -25,7 +25,7 @@ class View {
     this._fit(); if (this.terrain) this._backdrop();
   }
   _fit() {
-    let s = this.vw / this.W; if (this.vh / s < 745) s = this.vh / 745;
+    let s = this.vw / this.W; const min = this.vh < 560 ? 830 : 790; if (this.vh / s < min) s = this.vh / min;   // so viel Himmel muss über den Hügeln Platz haben
     if (this.vw / this.vh < 1.15) s = Math.max(s, this.vw / Math.min(this.W, 1050));
     this.base = s; const res = clamp(Math.ceil(s * this.dpr * 1.35 * 2) / 2, 1, 4);
     if (res !== this.res) { this.res = res; for (const k of Art.cache.keys()) if (k[0] === 't') Art.cache.delete(k); }
@@ -483,7 +483,7 @@ class View {
   _drawLabels(c, S, ui) {
     if (ui.plain) return; const s = this.cam.s; c.textAlign = 'center'; c.lineJoin = 'round';
     for (const t of S.towers) {
-      if (!t.alive) continue; const v = this._v(t.id), R = this.roster.get(t.id); if (!R) continue; const mine = ui.meIds.includes(t.id), [x, y0] = this.toScreen(t.x, t.y), top = y0 - (([104, 152, 142, 132, 108, 108][R.design] + 16) + v.lift) * s, w = clamp(66 * s, 40, 78), h = clamp(9 * s, 5, 9), y = Math.max(top - h, 30);
+      if (!t.alive) continue; const v = this._v(t.id), R = this.roster.get(t.id); if (!R) continue; const mine = ui.meIds.includes(t.id), [x, y0] = this.toScreen(t.x, t.y), top = y0 - (([104, 152, 142, 132, 108, 108][R.design] + 16) + v.lift) * s, w = clamp(66 * s, 40, 78), h = clamp(9 * s, 5, 9), y = Math.max(top - h, 34);
       if (x < 4 || x > this.vw - 4) { const e = x < 4; c.fillStyle = COLORS[R.color].c; c.strokeStyle = INK; c.lineWidth = 2; const ey = clamp(y0 - 40, 90, this.vh - 150), ex = e ? 8 : this.vw - 8, d = e ? 1 : -1; c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex + d * 14, ey - 10); c.lineTo(ex + d * 14, ey + 10); c.closePath(); c.fill(); c.stroke(); continue; }
       c.fillStyle = rgba(INK, 0.82); c.beginPath(); c.roundRect(x - w / 2 - 2, y - 2, w + 4, h + 4, (h + 4) / 2); c.fill(); const k = sat(v.hp / t.maxHp), k2 = sat(t.hp / t.maxHp); c.fillStyle = '#fff1d6'; c.beginPath(); c.roundRect(x - w / 2, y, Math.max(h, w * k), h, h / 2); c.fill(); c.fillStyle = k2 > 0.34 ? COLORS[R.color].c : Math.sin(this.t * 10) > 0 ? '#ff5a43' : '#ffb03a'; c.beginPath(); c.roundRect(x - w / 2, y, Math.max(h, w * k2), h, h / 2); c.fill();
       const fs = clamp(15 * s + 5, 11, 15); c.font = `${mine ? 800 : 700} ${fs}px ${FONT}`; c.lineWidth = 3.4; c.strokeStyle = rgba(INK, 0.75); c.strokeText(R.name, x, y - 6); c.fillStyle = mine ? '#ffe9a8' : '#ffffff'; c.fillText(R.name, x, y - 6);

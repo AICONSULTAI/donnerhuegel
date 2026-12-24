@@ -8,8 +8,24 @@
 <meta name="theme-color" content="#0f474c">
 <meta name="dh-artefakt" content="">
 <meta name="description" content="Artillerie in Echtzeit, für Handy und Laptop. Mit Türmen, die weglaufen können.">
-<link rel="stylesheet" href="css/fonts.css">
-<link rel="stylesheet" href="css/style.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Donnerhügel">
+<meta property="og:title" content="Donnerhügel: Kanonen, Krater und Türme, die weglaufen">
+<meta property="og:description" content="Komm auf den Hügel! Kostenlos im Browser, auf Handy und Laptop, bis zu sechs Leute in einem Raum.">
+<meta property="og:url" content="https://aiconsultai.github.io/donnerhuegel/">
+<meta property="og:image" content="https://aiconsultai.github.io/donnerhuegel/bilder/vorschau.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Donnerhügel">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" type="image/png" href="bilder/favicon-64.png">
+<link rel="apple-touch-icon" href="bilder/apfel-180.png">
+<link rel="manifest" href="app.webmanifest">
+<link rel="stylesheet" href="css/fonts.css?v=247bf684">
+<link rel="stylesheet" href="css/style.css?v=0607f3a0">
 </head>
 <body>
 <canvas id="buehne" aria-label="Spielfeld"></canvas>
@@ -28,8 +44,10 @@
     <button id="btnDuo" class="schild">Zu zweit an einer Tastatur</button>
     <button id="btnOptionen" class="schild">Partie einstellen</button>
     <button id="btnHilfe" class="schild">So geht’s</button>
-    <button class="schild tonBtn" data-ton="sfx"></button>
-    <button class="schild tonBtn" data-ton="music"></button>
+  </div>
+  <div id="tonEcke">
+    <button class="rund tonBtn" data-ton="sfx"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9z" fill="currentColor"/><path class="an" d="M16 8.5a5 5 0 0 1 0 7M18.6 5.6a9 9 0 0 1 0 12.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path class="aus" d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
+    <button class="rund tonBtn" data-ton="music"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M9 5l11-2.4V16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M9 5v13" stroke="currentColor" stroke-width="2.6"/><ellipse cx="6.2" cy="18.4" rx="3.6" ry="2.8" fill="currentColor"/><ellipse cx="17.2" cy="16.2" rx="3.6" ry="2.8" fill="currentColor"/><path class="aus" d="M3 3l18 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
   </div>
 </main>
 
@@ -37,7 +55,7 @@
   <div class="tafel">
     <header><h2 id="lobbyTitel">Raum</h2><button id="lobbyZu" class="btn klein">Verlassen</button></header>
     <div id="lobbyInhalt">
-      <div id="lobbyCode"><strong id="codeGross"></strong><div id="qr"></div><p id="codeHilfe"></p><claude-share></claude-share></div>
+      <div id="lobbyCode"><strong id="codeGross"></strong><button id="btnTeilen" class="btn senf klein"></button><div id="qr"></div><p id="codeHilfe"></p><claude-share></claude-share></div>
       <div id="lobbyLeute"><ul id="spieler"></ul></div>
       <div id="lobbyWahl"></div>
     </div>
@@ -46,13 +64,13 @@
 </section>
 
 <section id="hud" hidden aria-label="Bedienung">
-  <div id="chips"></div>
+  <div id="oben"><div id="chips"></div>
   <div id="mitte"><div id="wind"><i></i><b></b></div><div id="uhr"></div></div>
-  <div id="ecke"><button id="btnRuf" class="rund" aria-label="Etwas rufen"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 5v-5H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="currentColor"/></svg></button><button id="btnMenu" class="rund" aria-label="Menü"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg></button></div>
+  <div id="ecke"><button id="btnRuf" class="rund" aria-label="Etwas rufen"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 5v-5H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="currentColor"/></svg></button><button id="btnMenu" class="rund" aria-label="Menü"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg></button></div></div>
   <div id="rufe" hidden></div>
-  <div id="beine" hidden><button data-geh="-1" aria-label="Nach links laufen"></button><button data-geh="1" aria-label="Nach rechts laufen"></button><div id="dampf"><i></i></div></div>
+  <div id="beine" hidden><button data-geh="-1" data-kappe="A" aria-label="Nach links laufen"></button><button data-geh="1" data-kappe="D" aria-label="Nach rechts laufen"></button><div id="dampf"><i></i></div></div>
   <div id="sofort"></div>
-  <div id="lade"><div id="waffenName"></div><div id="waffen" role="listbox" aria-label="Waffen"></div></div>
+  <div id="lade"><div id="waffenInfo"></div><div id="waffenName"></div><div id="waffen" role="listbox" aria-label="Waffen"></div></div>
   <button id="feuer" aria-label="Feuer"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45"/><circle id="ring" cx="50" cy="50" r="45" pathLength="100"/></svg><span>Feuer</span></button>
   <div id="duo" hidden><div class="platz"></div><div class="platz"></div></div>
   <div id="tipp" role="status"></div>
@@ -61,34 +79,36 @@
 <section id="laden" class="screen" hidden aria-labelledby="ladenTitel">
   <div class="tafel">
     <header><h2 id="ladenTitel">Zeughaus</h2><div id="geld"></div><div id="ladenZeit"></div><button id="ladenFertig" class="btn rot">Weiter</button></header>
-    <div id="ladenInhalt"><aside id="stand"></aside><div id="regal"></div></div>
+    <div id="ladenInhalt"><aside id="stand"></aside><div id="regalRahmen"><nav id="gruppen" aria-label="Abteilungen"></nav><div id="regal"></div></div></div>
   </div>
 </section>
 
 <section id="finale" class="screen" hidden aria-labelledby="finaleTitel">
   <h2 id="finaleTitel"></h2>
   <div id="podest"></div>
+  <ol id="podestRest" start="4"></ol>
+  <p id="finaleHinweis" hidden></p>
   <div class="reihe"><button id="btnNochmal" class="btn rot gross">Revanche</button><button id="btnEnde" class="btn">Zum Anfang</button></div>
 </section>
 
 <div id="ansage" aria-live="polite"></div>
 <div id="meldung" role="status"></div>
 <div id="drehen" hidden>Quer gehalten siehst du das ganze Schlachtfeld.<button class="btn klein">Verstanden</button></div>
-<dialog id="dialog"></dialog>
+<dialog id="dialog" tabindex="-1"></dialog>
 
-<script src="js/util.js"></script>
-<script src="js/items.js"></script>
-<script src="js/terrain.js"></script>
-<script src="js/sim.js"></script>
-<script src="js/ai.js"></script>
-<script src="js/match.js"></script>
-<script src="js/biomes.js"></script>
-<script src="js/art.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/view.js"></script>
-<script src="js/qr.js"></script>
-<script src="js/net.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/main.js"></script>
+<script src="js/util.js?v=6cea0b08"></script>
+<script src="js/items.js?v=824ebd3e"></script>
+<script src="js/terrain.js?v=610bd545"></script>
+<script src="js/sim.js?v=f5996cf0"></script>
+<script src="js/ai.js?v=a3df4bf1"></script>
+<script src="js/match.js?v=3cbf6d9f"></script>
+<script src="js/biomes.js?v=ccb6e9e7"></script>
+<script src="js/art.js?v=ad50ef11"></script>
+<script src="js/audio.js?v=95ec1121"></script>
+<script src="js/view.js?v=72fe4ac9"></script>
+<script src="js/qr.js?v=9b5463e8"></script>
+<script src="js/net.js?v=d8ee999d"></script>
+<script src="js/ui.js?v=153695b2"></script>
+<script src="js/main.js?v=ca767a6a"></script>
 </body>
 </html>

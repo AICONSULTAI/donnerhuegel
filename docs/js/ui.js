@@ -16,6 +16,7 @@ function el(tag, props = {}, ...kids) {
 }
 const taler = n => n.toLocaleString('de-DE');
 const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 const RIM = {   // Belegung der Tasten; je Platz
   solo: { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], fire: ['Space', 'Enter'], prev: ['KeyQ'], next: ['KeyE'], walkL: ['KeyA'], walkR: ['KeyD'], kuppel: ['KeyF'], flicken: ['KeyR'] },
@@ -40,13 +41,14 @@ class UI {
     on('#btnSolo', () => app.startSolo()); on('#btnDuo', () => app.startDuo()); on('#btnRaum', () => app.openRoom()); on('#btnWeiter', () => app.resume());
     on('#btnOptionen', () => this.options()); on('#btnHilfe', () => this.help()); on('#btnProfil', () => this.profile());
     on('#lobbyZu', () => app.home()); on('#lobbyStart', () => app.startRoom()); on('#btnNochmal', () => app.again()); on('#btnEnde', () => app.home()); on('#btnMenu', () => this.menu());
-    on('#ladenFertig', () => this.shopDone());
+    on('#ladenFertig', () => this.shopDone()); on('#btnTeilen', () => app.share()); $('#hud').classList.toggle('tasten', !TOUCH);
+    for (const b of [$('#regal'), $('#ladenInhalt')]) b.addEventListener('scroll', () => this.shopTab(), { passive: true });
     $('#beitreten').addEventListener('submit', e => { e.preventDefault(); $('#code').blur(); app.join($('#code').value); });
     $('#code').addEventListener('input', e => { const c = cleanCode(e.target.value); if (c !== e.target.value) e.target.value = c; });
     for (const b of document.querySelectorAll('.tonBtn')) b.addEventListener('click', () => { const k = b.dataset.ton; if (k === 'sfx') app.audio.setSfx(!app.audio.sfx); else app.audio.setMusic(!app.audio.music); app.audio.play('click'); this.tonLabels(); });
     on('#btnRuf', () => { $('#rufe').hidden = !$('#rufe').hidden; });
     $('#rufe').append(...EMOTES.map((t, i) => el('button', { onclick: () => { $('#rufe').hidden = true; app.say(i); } }, t)));
-    $('#drehen button').addEventListener('click', () => { Store.set('drehen', 1); $('#drehen').hidden = true; });
+    $('#drehen button').addEventListener('click', () => { Store.set('drehen', 1); this.resize(); });
 
     const fire = $('#feuer'), up = () => { fire.classList.remove('an'); if (app.seats[0]) app.seats[0].held = false; };
     fire.addEventListener('pointerdown', e => { e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add('an'); app.press(app.seats[0]); });
@@ -62,7 +64,7 @@ class UI {
     $('#dialog').addEventListener('click', e => { if (e.target === $('#dialog')) $('#dialog').close(); });
     this.tonLabels();
   }
-  tonLabels() { const a = this.app.audio; for (const b of document.querySelectorAll('.tonBtn')) { const k = b.dataset.ton, on = k === 'sfx' ? a.sfx : a.music; b.textContent = `${k === 'sfx' ? 'Ton' : 'Musik'} ${on ? 'an' : 'aus'}`; b.setAttribute('aria-pressed', on); } }
+  tonLabels() { const a = this.app.audio; for (const b of document.querySelectorAll('.tonBtn')) { const k = b.dataset.ton, on = k === 'sfx' ? a.sfx : a.music; b.setAttribute('aria-label', k === 'sfx' ? 'Geräusche' : 'Musik'); b.title = `${k === 'sfx' ? 'Geräusche' : 'Musik'} ${on ? 'an' : 'aus'}`; b.setAttribute('aria-pressed', on); } }
 
   show(name) {
     this.screen = name; for (const s of ['titel', 'lobby', 'laden', 'finale']) $('#' + s).hidden = s !== name; $('#hud').hidden = name !== 'hud';
@@ -76,7 +78,7 @@ class UI {
   }
 
   /* -------------------------------------------------------- Dialoge --- */
-  dialog(kids, onClose) { const d = $('#dialog'); if (d.open) d.close(); d.replaceChildren(...kids); d.scrollTop = 0; d.showModal(); this.onClose = onClose || null; return d; }
+  dialog(kids, onClose) { const d = $('#dialog'); if (d.open) d.close(); const foot = kids.at(-1).className === 'reihe' ? kids.pop() : null; d.replaceChildren(el('div', { class: 'inhalt' }, kids), ...(foot ? [foot] : [])); d.showModal(); d.focus({ preventScroll: true }); d.firstChild.scrollTop = 0; this.onClose = onClose || null; return d; }
   close() { const d = $('#dialog'); if (d.open) d.close(); }
   get blocked() { return $('#dialog').open; }
   choice(label, opts, get, set) {
@@ -96,14 +98,14 @@ class UI {
     const o = this.app.opts; this.dialog([el('h2', {}, 'Partie einstellen'), ...this.fields(o, (k, v) => { o[k] = v; Store.set('opts', o); }),
       el('div', { class: 'reihe' }, el('button', { class: 'btn rot', onclick: () => { this.close(); this.app.startSolo(); } }, 'Losballern'), el('button', { class: 'btn', onclick: () => this.close() }, 'Fertig'))]);
   }
-  profile(taken = []) {
+  profile(taken = [], first) {
     const me = this.app.me, box = el('div', { class: 'turm' }), name = el('input', { class: 'eingabe', id: 'pname', maxlength: 14, value: me.name, autocomplete: 'off', spellcheck: 'false' });
     const turn = d => { me.design = (me.design + d + DESIGNS.length) % DESIGNS.length; paint(); };
     const cols = el('div', { class: 'wahl farben', role: 'group', 'aria-label': 'Farbe' }, COLORS.map((c, i) => el('button', { type: 'button', style: { '--c': c.c }, 'aria-label': c.n, disabled: taken.includes(i) && i !== me.color, onclick: () => { me.color = i; paint(); } })));
     const paint = () => { box.replaceChildren(el('button', { type: 'button', 'aria-label': 'Anderer Turm', onclick: () => turn(-1) }, '◀'), Art.portrait(me.design, me.color, 128), el('button', { type: 'button', 'aria-label': 'Nächster Turm', onclick: () => turn(1) }, '▶'), el('small', {}, DESIGNS[me.design])); [...cols.children].forEach((b, i) => b.setAttribute('aria-pressed', i === me.color)); };
     paint(); name.addEventListener('keydown', e => { if (e.key === 'Enter') this.close(); });
-    this.dialog([el('h2', {}, 'Dein Turm'), el('div', { class: 'profil' }, box, el('div', {}, el('div', { class: 'feld' }, el('label', { for: 'pname' }, 'Name'), name), el('div', { class: 'feld' }, el('label', {}, 'Farbe'), cols))),
-      el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Fertig'))], () => { me.name = name.value.trim().slice(0, 14) || me.name; this.app.saveMe(); if (this.screen === 'titel') this.title(); });
+    this.dialog([el('h2', {}, first ? 'Wer bist du?' : 'Dein Turm'), first ? el('p', {}, 'So sehen dich die anderen im Raum.') : null, el('div', { class: 'profil' }, box, el('div', {}, el('div', { class: 'feld' }, el('label', { for: 'pname' }, 'Name'), name), el('div', { class: 'feld' }, el('label', {}, 'Farbe'), cols))),
+      el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, first ? 'So passt’s' : 'Fertig'))].filter(Boolean), () => { me.name = name.value.trim().slice(0, 14) || me.name; this.app.saveMe(); if (this.screen === 'titel') this.title(); });
   }
   help(back) {
     const li = (id, t) => el('li', {}, Art.icon(id, 44), el('span', {}, t)), key = (t, ...k) => el('div', {}, el('span', {}, t), el('span', {}, k.flatMap((x, i) => [i ? ' ' : '', el('kbd', {}, x)])));
@@ -115,6 +117,7 @@ class UI {
       li('maulwurf', 'Wo gegraben wird, rutscht der Hügel nach. Wer ins Wasser fällt, ist raus. Dauert es zu lange, steigt die Flut.'),
       li('brummer', 'Treffer bringen Taler. Zwischen den Runden rüstest du im Zeughaus auf. Abschuss: 1 Stern, Rundensieg: 3 Sterne.')),
     TOUCH ? null : el('div', { class: 'tasten' }, key('Zielen', '←', '→'), key('Kraft', '↑', '↓'), key('Fein', 'Umschalt'), key('Feuer', 'Leertaste'), key('Waffe', 'Q', 'E'), key('Laufen', 'A', 'D'), key('Schutzkuppel', 'F'), key('Flickzeug', 'R')),
+    IOS && !inArtifact() && !navigator.standalone ? el('p', { class: 'merk' }, 'Auf dem iPhone läuft das Spiel im Vollbild, wenn du es über „Teilen“ zum Home-Bildschirm hinzufügst.') : null,
     el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Alles klar'))].filter(Boolean), back);
   }
   menu() {
@@ -137,7 +140,7 @@ class UI {
     if (this.lobbyFor !== key) {
       this.lobbyFor = key; $('#codeGross').textContent = app.code; $('#lobbyTitel').textContent = host ? 'Dein Raum' : 'Raum ' + app.code;
       const qr = app.shareUrl && QR.canvas(app.shareUrl, 150); $('#qr').replaceChildren(...(qr ? [qr] : []));
-      $('#codeHilfe').textContent = app.shareHint; document.querySelector('claude-share').hidden = !inArtifact();
+      $('#codeHilfe').textContent = app.shareHint; $('#btnTeilen').hidden = !app.shareUrl || inArtifact(); $('#btnTeilen').textContent = TOUCH && navigator.share ? 'Freunde einladen' : 'Link kopieren'; document.querySelector('claude-share').hidden = !inArtifact();
       const w = $('#lobbyWahl'); w.replaceChildren();
       if (host) { w.append(...this.fields(app.opts.raum, (k, v) => app.setRoom(k, v), true), this.choice('Dieses Gerät', [[false, 'spielt mit'], [true, 'zeigt nur das Bild']], () => app.watch, v => app.setWatch(v))); }
       else w.append(el('div', { class: 'feld' }, el('label', {}, 'Deine Steuerung'), TOUCH ? 'Zum Zielen irgendwo ziehen, mit dem roten Knopf feuern.' : 'Zum Zielen ziehen oder Pfeiltasten benutzen. Leertaste feuert, Q und E wechseln die Waffe, A und D laufen.'), el('button', { class: 'btn', onclick: () => this.help() }, 'So geht’s'));
@@ -153,17 +156,24 @@ class UI {
 
   /* ------------------------------------------------------- Gefecht --- */
   battle() { if (this.screen !== 'hud') this.show('hud'); this.count = 0; this.floodT = 0; this.duo = this.app.seats.length > 1; $('#uhr').classList.remove('flut'); $('#uhr').textContent = ''; $('#duo').hidden = !this.duo; $('#ansage').classList.remove('klein'); this.chips(); this.arms(); this.resize(); }
-  resize() { const v = this.app.view, own = this.screen === 'hud' && this.app.seats.length; v.inset = this.screen === 'titel' ? (v.portrait ? (innerHeight - $('#menu').getBoundingClientRect().top + 14) / 0.62 : innerHeight < 560 ? 120 : 110) : !own ? 0 : v.portrait ? 330 : innerHeight < 560 ? 58 : 82; $('#drehen').hidden = !(this.screen === 'hud' && v.portrait && innerWidth < 700 && !Store.get('drehen', 0)); }
+  resize() { const v = this.app.view, own = this.screen === 'hud' && this.app.seats.length; v.inset = this.screen === 'titel' ? (v.portrait ? (innerHeight - $('#menu').getBoundingClientRect().top + 14) / 0.62 : innerHeight < 560 ? 120 : 110) : !own ? 0 : v.portrait ? 330 : innerHeight < 560 ? 58 : 82; $('#drehen').hidden = !(this.screen === 'hud' && v.portrait && innerWidth < 700 && !Store.get('drehen', 0)); $('#hud').classList.toggle('dreh', !$('#drehen').hidden); }
   chips() {
-    const m = this.model, dead = this.app.dead; $('#chips').replaceChildren(...m.players.map(p => el('div', { class: `chip${dead.has(p.id) ? ' tot' : ''}${this.app.uids.includes(p.uid) ? ' ich' : ''}`, style: { '--c': COLORS[p.color].c } }, el('i'), el('span', {}, p.name + (p.conn ? '' : ' (weg)')), p.stars ? el('b', {}, '★ ' + p.stars) : null)));
+    // Köpfe statt Namen: die Namen stehen schon über den Türmen. Der Balken zeigt das Leben, auch von Türmen außerhalb des Bildes.
+    const m = this.model, dead = this.app.dead; this.bars = new Map();
+    $('#chips').replaceChildren(...m.players.map(p => { const bar = el('i'); this.bars.set(p.id, { bar, v: -1 }); return el('div', { class: `kopf${dead.has(p.id) ? ' tot' : ''}${this.app.uids.includes(p.uid) ? ' ich' : ''}${p.conn ? '' : ' weg'}`, role: 'img', 'aria-label': `${p.name}${dead.has(p.id) ? ', Schutt' : ''}${p.conn ? '' : ', gerade weg'}, ${p.stars} Sterne`, style: { '--c': COLORS[p.color].c } }, el('span', {}, Art.portrait(p.design, p.color, 58)), el('u', {}, bar), p.stars ? el('b', {}, String(p.stars)) : null); })); this.boxT = 0;
   }
   /* Waffenleiste neu aufbauen (nur wenn sich der Vorrat ändert) */
   arms() {
     const app = this.app, s = app.seats[0], inv = s && this.model.invs[s.pid]; $('#lade').hidden = $('#sofort').hidden = !s || this.duo; if (!s || !inv) return;
     if (this.duo) { this.duoBoard(); return; }
-    const box = $('#waffen'); box.replaceChildren(...app.arms(s).map(id => el('button', { class: 'waffe', role: 'option', 'aria-selected': id === s.weapon, 'data-id': id, title: ITEMS[id].n, 'aria-label': `${ITEMS[id].n}${id === 'kugel' ? '' : ', ' + inv.inv[id] + ' übrig'}`, onclick: () => app.choose(s, id) }, Art.icon(id, 40), id === 'kugel' ? null : el('b', {}, String(inv.inv[id])))));
-    $('#sofort').replaceChildren(...['kuppel', 'flicken'].filter(id => inv.inv[id] > 0).map(id => el('button', { class: 'jetzt', title: ITEMS[id].n, 'aria-label': `${ITEMS[id].n} einsetzen, ${inv.inv[id]} übrig`, onclick: () => app.use(s, id) }, Art.icon(id, 38), el('b', {}, String(inv.inv[id])))));
-    this.pickArm(s);
+    const box = $('#waffen'); box.replaceChildren(...app.arms(s).map((id, i) => el('button', { class: 'waffe', 'data-taste': i < 9 ? i + 1 : null, onpointerenter: e => e.pointerType === 'mouse' && this.armInfo(id), onpointerleave: e => e.pointerType === 'mouse' && this.armInfo(null), role: 'option', 'aria-selected': id === s.weapon, 'data-id': id, 'aria-label': `${ITEMS[id].n}${id === 'kugel' ? '' : ', ' + inv.inv[id] + ' übrig'}`, onclick: () => app.choose(s, id) }, Art.icon(id, 40), id === 'kugel' ? null : el('b', {}, String(inv.inv[id])))));
+    $('#sofort').replaceChildren(...['kuppel', 'flicken'].filter(id => inv.inv[id] > 0).map(id => el('button', { class: 'jetzt', 'data-taste': id === 'kuppel' ? 'F' : 'R', title: `${ITEMS[id].n}: ${ITEMS[id].txt}`, 'aria-label': `${ITEMS[id].n} einsetzen, ${inv.inv[id]} übrig`, onclick: () => app.use(s, id) }, Art.icon(id, 38), el('b', {}, String(inv.inv[id])))));
+    $('#hud').style.setProperty('--n', $('#sofort').children.length); this.pickArm(s);
+  }
+  /* kurz sagen, was die Waffe tut */
+  armInfo(id, ms) {
+    clearTimeout(this.infoT); const l = $('#lade'); if (!id) { l.classList.remove('info'); return; }
+    $('#waffenInfo').textContent = ITEMS[id].txt; l.classList.add('info'); if (ms) this.infoT = setTimeout(() => l.classList.remove('info'), ms);
   }
   pickArm(s) {
     if (this.duo) { this.duoBoard(); return; }
@@ -176,9 +186,15 @@ class UI {
   shout(big, small, short) { const a = $('#ansage'); a.classList.toggle('klein', !!short); a.replaceChildren(...(big ? [el('span', {}, big)] : []), ...(small ? [el('small', {}, small)] : [])); clearTimeout(this.shoutT); }
   say(big, small, ms, short) { this.shout(big, small, short); if (ms) this.shoutT = setTimeout(() => this.shout(''), ms); }
 
+  /* Leben in der Kopfleiste; steht ein Turm hinter Leiste oder Windanzeige, werden sie durchsichtig */
+  heads(S, now) {
+    for (const t of S.towers) { const b = this.bars?.get(t.id), v = t.alive ? Math.ceil(clamp(t.hp / t.maxHp, 0, 1) * 20) * 5 : 0; if (b && b.v !== v) { b.v = v; b.bar.style.width = v + '%'; b.bar.classList.toggle('knapp', v <= 35); } }
+    if (now < this.boxT) return; this.boxT = now + 150; const v = this.app.view, s = v.cam.s;
+    for (const id of ['#chips', '#mitte']) { const e = $(id), r = e.getBoundingClientRect(), hit = S.towers.some(t => { if (!t.alive) return false; const [x, y] = v.toScreen(t.x, t.y), w = Math.max(34, 42 * s); return x + w > r.left && x - w < r.right && y > r.top && y - 185 * s < r.bottom + 4; }); e.classList.toggle('blass', hit); }
+  }
   /* einmal je Bild */
   frame(S) {
-    if (this.screen !== 'hud' || !S) return; const app = this.app, m = this.model, now = performance.now();
+    if (this.screen !== 'hud' || !S) return; const app = this.app, m = this.model, now = performance.now(); this.heads(S, now);
     // Einzählen
     if (!m.live && m.phaseEnd && !m.last && app.phase === 'battle') { const n = clamp(Math.ceil((m.phaseEnd - now) / 1000 - 0.4), 1, 3); if (n !== this.count) { this.count = n; this.shout(String(n), `Runde ${m.round} von ${m.cfg.rounds}: ${app.view.B.n}`); app.audio.play('count'); } }
     const w = Math.round(S.wind); if (w !== this.windV) { this.windV = w; $('#wind').style.setProperty('--w', clamp(w * 0.85, -50, 50)); $('#wind b').textContent = Math.abs(w) < 3 ? 'still' : w < 0 ? `← ${-w}` : `${w} →`; $('#wind').setAttribute('aria-label', `Wind ${Math.abs(w)} nach ${w < 0 ? 'links' : 'rechts'}`); }
@@ -205,12 +221,18 @@ class UI {
   shop() {
     this.show('laden'); this.resize(); this.shopSeat = 0; this.bought = {}; this.waiting = false; const m = this.model;
     $('#ladenTitel').replaceChildren('Zeughaus'); this.cards.clear(); const box = $('#regal');
-    box.replaceChildren(...SHOP_GROUPS.flatMap(([g, n, t]) => [el('h3', {}, n, el('small', {}, t)), el('div', { class: 'karten' }, ITEM_IDS.filter(id => ITEMS[id].g === g && ITEMS[id].price).map(id => {
+    $('#gruppen').replaceChildren(...SHOP_GROUPS.map(([g, n]) => el('button', { type: 'button', 'data-g': g, onclick: () => { this.app.audio.play('click'); $('#regal h3[data-g=' + g + ']').scrollIntoView({ block: 'start', behavior: this.app.view.reduced ? 'auto' : 'smooth' }); } }, n)));
+    box.replaceChildren(...SHOP_GROUPS.flatMap(([g, n, t]) => [el('h3', { 'data-g': g }, n, el('small', {}, t)), el('div', { class: 'karten' }, ITEM_IDS.filter(id => ITEMS[id].g === g && ITEMS[id].price).map(id => {
       const it = ITEMS[id], hab = el('span', { class: 'hab', hidden: true }), back = el('button', { class: 'zurueck', hidden: true, onclick: () => this.giveBack(id) }, 'Zurück');
       const card = el('button', { class: 'karte', onclick: () => this.buy(id) }, Art.icon(id, 50), el('b', {}, it.n), el('p', {}, it.txt), el('span', { class: 'preis' }, `${taler(it.price)} Taler${it.pack > 1 ? ` für ${it.pack}` : ''}`), hab);
       this.cards.set(id, { card, hab, back }); return el('div', { class: 'huelle' }, card, back);
     }))]));
-    box.scrollTop = 0; this.stand(); this.shopPaint(); void m;
+    box.scrollTop = 0; $('#ladenInhalt').scrollTop = 0; this.stand(); this.shopPaint(); this.shopTab(); void m;
+  }
+  /* zeigt an, in welcher Abteilung man gerade steht */
+  shopTab() {
+    const y = $('#gruppen').getBoundingClientRect().bottom + 24, hs = [...document.querySelectorAll('#regal h3')], boxes = [$('#regal'), $('#ladenInhalt')], end = boxes.some(b => b.scrollTop > 4 && b.scrollTop + b.clientHeight > b.scrollHeight - 4);
+    const cur = end ? hs.at(-1) : hs.filter(h => h.getBoundingClientRect().top < y).at(-1) || hs[0]; for (const b of $('#gruppen').children) b.setAttribute('aria-pressed', b.dataset.g === cur?.dataset.g);
   }
   seat() { return this.app.seats[this.shopSeat]; }
   buy(id) {
@@ -235,9 +257,9 @@ class UI {
     for (const s of app.seats) app.src.cmd(s.pid, 'ready', 1);
   }
   stand() {
-    const m = this.model, last = m.lastRows || {}; $('#stand').replaceChildren(el('h3', {}, `Nach Runde ${m.round} von ${m.cfg.rounds}`), ...[...m.players].sort((a, b) => b.stars - a.stars || b.dmg - a.dmg).map(p => {
+    const m = this.model, last = m.lastRows || {}; $('#stand').replaceChildren(el('h3', {}, `Nach Runde ${m.round} von ${m.cfg.rounds}`), el('div', { class: 'raenge' }, [...m.players].sort((a, b) => b.stars - a.stars || b.dmg - a.dmg).map(p => {
       const r = last[p.id]; return el('div', { class: `rang${this.app.uids.includes(p.uid) ? ' ich' : ''}` }, Art.portrait(p.design, p.color, 38), el('span', {}, p.name), el('b', {}, '★ ' + p.stars), el('small', {}, this.app.multi && p.ai < 0 ? (p.conn ? (p.ready ? 'ist bereit' : 'kauft noch ein') : 'ist weg') : r ? `${r[1]} Schaden${r[2] ? `, ${r[2]} ${r[2] > 1 ? 'Abschüsse' : 'Abschuss'}` : ''}` : ''));
-    }));
+    })));
   }
   shopFrame() { const e = this.model.phaseEnd, n = e ? Math.max(0, Math.ceil((e - performance.now()) / 1000)) : ''; if (n !== this.shopN) { this.shopN = n; $('#ladenZeit').textContent = n === '' ? '' : `0:${String(n).padStart(2, '0')}`; if (n && n <= 5) this.app.audio.play('count'); } }
 
@@ -245,8 +267,10 @@ class UI {
   final() {
     this.show('finale'); this.resize(); const m = this.model, app = this.app, rows = m.final || [], first = m.player(rows[0]?.[0]), mine = first && app.uids.includes(first.uid) && app.uids.length === 1;
     $('#finaleTitel').textContent = !first ? '' : mine ? 'Der Hügel gehört dir!' : `${first.name} gehört der Hügel!`; app.audio.play(mine || !app.seats.length || app.uids.length > 1 ? 'win' : 'lose');
-    const hMax = clamp(innerHeight * 0.36, 138, 250), order = rows.map((r, i) => ({ r, i, p: m.player(r[0]) })).filter(o => o.p), show = order.length > 2 ? [order[1], order[0], ...order.slice(2)] : order, size = clamp(innerHeight * 0.2, 60, 170);
-    $('#podest').replaceChildren(...show.map(({ r, i, p }) => el('div', { class: 'stufe' }, Art.portrait(p.design, p.color, i ? size * 0.8 : size, i > 2 ? 2 : i ? 1 : 0), el('span', {}, p.name), el('div', { style: { '--h': Math.round(hMax * [1, 0.76, 0.6, 0.48, 0.42, 0.38][i]) } }, el('b', {}, `${i + 1}.`), `★ ${r[1]}`, el('br'), el('small', {}, `${taler(r[4])} Schaden`)))));
+    const hMax = clamp(innerHeight * 0.36, 138, 250), order = rows.map((r, i) => ({ r, i, p: m.player(r[0]) })).filter(o => o.p), narrow = innerWidth < 560, on = narrow ? order.slice(0, 3) : order, rest = narrow ? order.slice(3) : [], show = on.length > 2 ? [on[1], on[0], ...on.slice(2)] : on, size = clamp(innerHeight * 0.2, 60, 170);
+    $('#podest').replaceChildren(...show.map(({ r, i, p }) => el('div', { class: 'stufe' }, Art.portrait(p.design, p.color, i ? size * 0.8 : size, i > 2 ? 2 : i ? 1 : 0), el('span', {}, p.name), el('div', { style: { '--h': Math.max(78 - i, Math.round(hMax * [1, 0.76, 0.6, 0.48, 0.42, 0.38][i])) } }, el('b', {}, `${i + 1}.`), `★ ${r[1]}`, el('br'), el('small', {}, `${taler(r[4])} Schaden`)))));
+    $('#podestRest').replaceChildren(...rest.map(({ r, i, p }) => el('li', {}, el('b', {}, `${i + 1}.`), Art.portrait(p.design, p.color, 34), el('span', {}, p.name), el('small', {}, `${taler(r[4])} Schaden`), el('em', {}, `★ ${r[1]}`))));
     $('#btnNochmal').hidden = !app.isHost; $('#btnNochmal').textContent = app.multi ? 'Zurück in den Raum' : 'Revanche';
+    $('#finaleHinweis').hidden = !app.multi || app.isHost; $('#finaleHinweis').textContent = 'Bleib hier: Der Gastgeber kann gleich die nächste Partie starten.';
   }
 }
