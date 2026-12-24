@@ -87,12 +87,13 @@ class UI {
     return [
       this.choice(multi ? 'Computergegner dazu' : 'Gegner', (multi ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5]).map(n => [n, String(n)]), () => o.cpu, v => set('cpu', v)),
       this.choice('Können der Computer', LEVELS.map((l, i) => [i, l.n]), () => o.level, v => set('level', v)),
+      this.choice('Leben der Türme', LEBEN, () => o.hp, v => set('hp', v)),
       this.choice('Runden', [3, 5, 8, 12].map(n => [n, String(n)]), () => o.rounds, v => set('rounds', v)),
       this.choice('Landschaft', [['zufall', 'Wechselnd'], ...BIOME_IDS.map(b => [b, BIOMES[b].n])], () => o.biome, v => set('biome', v)),
     ];
   }
   options() {
-    const o = this.app.opts; this.dialog([el('h2', {}, 'Partie einstellen'), ...this.fields(o, (k, v) => { o[k] = v; Store.set('opts', o); }),
+    const o = this.app.opts; this.dialog([el('h2', {}, 'Partie einstellen'), el('div', { class: 'zweispaltig' }, ...this.fields(o, (k, v) => { o[k] = v; Store.set('opts', o); })),
       el('div', { class: 'reihe' }, el('button', { class: 'btn rot', onclick: () => { this.close(); this.app.startSolo(); } }, 'Losballern'), el('button', { class: 'btn', onclick: () => this.close() }, 'Fertig'))]);
   }
   profile(taken = [], first) {

@@ -81,3 +81,29 @@ run(`(() => {
   m.cmd(p.id, 'back', 'beine'); if (p.equip.beine || p.money !== 1000) throw new Error('Rückgabe');
 })()`);
 console.log('ok  Bewegung und Laden');
+
+// 5. Man hält genug aus: gewähltes Leben gilt, ein Turm kommt zu etlichen Schüssen und geht selten im Wasser unter
+const zaeh = run(`(() => {
+  for (const [hp] of LEBEN) { const m = new Match({ cpu: 2, hp }, () => {}); m.start(); if (m.sim.towers.some(t => t.maxHp !== hp)) throw new Error('Leben ' + hp); }
+  const life = [], shots = []; let dead = 0, wet = 0;
+  for (let g = 0; g < 14; g++) {
+    let cnt = {}, tod = {}; const m = new Match({ cpu: 4, level: 1, rounds: 3 }, ev => {
+      if (ev[0] === 'round') { cnt = {}; tod = {}; } if (ev[0] === 'fire') cnt[ev[1]] = (cnt[ev[1]] || 0) + 1;
+      if (ev[0] === 'die') { tod[ev[1]] = m.sim.t; dead++; if (ev[3] === 'wasser') wet++; }
+      if (ev[0] === 'end') for (const t of m.sim.towers) { life.push(tod[t.id] ?? m.sim.t); shots.push(cnt[t.id] || 0); }
+    });
+    m.start(); let k = 0; while (m.phase !== 'final' && k++ < 1e6) m.tick(1 / 60);
+  }
+  const mid = a => Math.round(a.sort((x, y) => x - y)[a.length >> 1]); return { lebt: mid(life), schuesse: mid(shots), frueh: +(life.filter(t => t < 25).length / life.length).toFixed(2), ertrunken: +(wet / dead).toFixed(2) };
+})()`);
+assert.ok(zaeh.lebt > 50 && zaeh.schuesse >= 15 && zaeh.frueh < 0.12 && zaeh.ertrunken < 0.25, JSON.stringify(zaeh));
+console.log('ok  Lebensdauer', JSON.stringify(zaeh));
+
+// 6. Online: sind nur noch Computer übrig, läuft der Rest schneller
+run(`(() => {
+  const m = new Match({ cpu: 2, multi: true }, () => {}); m.addPlayer({ name: 'A' }); m.addPlayer({ name: 'B' }); m.start(); for (let i = 0; i < 260; i++) m.tick(1 / 60);
+  const span = () => { const t = m.sim.t; for (let i = 0; i < 60; i++) m.tick(1 / 60); return m.sim.t - t; };
+  const [a, b] = m.players.filter(p => p.ai < 0).map(p => m.sim.tower(p.id)); m.sim.hurt(a, 9999, -1, 'kugel'); const one = span(); m.sim.hurt(b, 9999, -1, 'kugel'); const none = span();
+  if (one > 1.1) throw new Error('zu früh schneller: ' + one); if (none < 2) throw new Error('nicht schneller: ' + none);
+})()`);
+console.log('ok  Zeitraffer, wenn nur Computer übrig sind');

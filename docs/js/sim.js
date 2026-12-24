@@ -5,11 +5,12 @@
 const G = 430, VMAX = 1010, TICK = 1 / 60;
 const BODY_W = 30, BODY_H = 92, PIVOT = 62, BARREL = 50, LEGLIFT = 36;
 const SHIELD_R = 80;
+const HART = 0.6;   // wie stark der tiefe Boden mit dem Leben mithält
 const rad = d => (d * Math.PI) / 180;
 
 class Sim {
   /* bank: { take(pid,id):bool, damage(src,dst,n), kill(src,dst,cause), loot(pid) } */
-  constructor({ seed, W, style, players, bank, floodAt = 85, crates = true, wind0 = 0 }) {
+  constructor({ seed, W, style, players, bank, floodAt = 85, hp = LEBEN0, crates = true, wind0 = 0 }) {
     this.W = W; this.bank = bank; this.out = [];
     this.terrain = Terrain.generate(seed, W, players.length, style);
     this.rng = makeRng(seed ^ 0x5bd1e995);
@@ -18,11 +19,11 @@ class Sim {
     this.wind = wind0; this.windGoal = wind0; this.windT = 14;
     this.shots = []; this.holes = []; this.quakes = []; this.planes = []; this.crates = [];
     this.crateT = crates ? 11 : Infinity;
-    this.nid = 1;
+    this.nid = 1; this.hp = hp;
     const order = this._shuffle([...players.keys()]);
     this.towers = players.map((p, i) => {
       const x = this.terrain.spawns[order[i]], e = p.equip || {};
-      const hp = 100 + (e.mauer ? 50 : 0);
+      const hp = Math.round(this.hp * (1 + (e.mauer ? ITEMS.mauer.hp : 0)));
       return {
         id: p.id, x, y: this.terrain.foot(x, 22), vx: 0, vy: 0, air: false, fallFrom: 0, jump: false,
         ang: x < W / 2 ? 55 : 125, pow: 55, move: 0, hp, maxHp: hp, acc: 0, accSrc: -1, accT: 0,
@@ -35,6 +36,12 @@ class Sim {
   _shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (this.rng() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
   emit(...ev) { this.out.push(ev); }
   op(...o) { this.terrain.apply(o); this.emit('op', ...o); }
+  /* Je mehr Leben, desto länger die Runde und desto mehr wird gegraben. Damit nicht alle im Meer landen,
+     bevor ihnen das Leben ausgeht, wird der Boden zum Wasser hin hart. Oben bleiben die Krater, wie sie sind. */
+  crater(x, y, r) {
+    const hard = 1 + (this.hp / 100 - 1) * HART, over = clamp(y + r - (WATER - 90), 0, r); r = Math.round(r - over + over / hard);
+    if (r > 5) this.op('c', x, y, r);
+  }
   tower(id) { return this.towers.find(t => t.id === id); }
   alive() { return this.towers.filter(t => t.alive); }
   pivotY(t) { return t.y - PIVOT - (t.legs ? LEGLIFT : 0); }
@@ -73,11 +80,11 @@ class Sim {
     if (!t.alive || !this.live) return false;
     if (id === 'kuppel') {
       if (t.shield > 20 || !this.bank.take(t.id, id)) return false;
-      t.shield = 60; t.shieldT = 9; this.emit('shield', t.id, 1); return true;
+      t.shield = ITEMS.kuppel.hp; t.shieldT = 9; this.emit('shield', t.id, 1); return true;
     }
     if (id === 'flicken') {
       if (t.hp >= t.maxHp || !this.bank.take(t.id, id)) return false;
-      const n = Math.min(40, t.maxHp - t.hp); t.hp += n; this.emit('heal', t.id, Math.round(n)); return true;
+      const n = Math.min(Math.round(this.hp * ITEMS.flicken.hp), t.maxHp - t.hp); t.hp += n; this.emit('heal', t.id, Math.round(n)); return true;
     }
     return false;
   }
@@ -115,7 +122,7 @@ class Sim {
     this.emit('die', t.id, src, cause);
     const x = Math.round(t.x), y = Math.round(t.y - 26);
     this.emit('boom', x, y, 70, 'turm', -1);
-    this.op('c', x, y + 22, 52);
+    this.crater(x, y + 22, 52);
     for (const o of this.towers) if (o !== t && o.alive) {
       const d = this._dist(o, x, y); if (d < 90) this.hurt(o, 20 * (1 - d / 90), src, 'turm');
     }
@@ -129,7 +136,7 @@ class Sim {
   explode(x, y, r, d, kind, src) {
     x = Math.round(x); y = Math.round(y); r = Math.round(r);
     this.emit('boom', x, y, r, kind, src);
-    this.op('c', x, y, r);
+    this.crater(x, y, r);
     const R = r * 1.35 + 16;
     for (const t of this.towers) {
       if (!t.alive) continue;
@@ -271,7 +278,7 @@ class Sim {
         t.y = g; t.air = false; const drop = g - t.fallFrom, v = t.vy; t.vx = t.vy = 0;
         if (t.jump) {
           t.jump = false; this.emit('stomp', t.id, Math.round(t.x), Math.round(t.y));
-          this.op('c', Math.round(t.x), Math.round(t.y - 6), 26);
+          this.crater(Math.round(t.x), Math.round(t.y - 6), 26);
           for (const o of this.towers) if (o !== t && o.alive && Math.abs(o.x - t.x) < 120 && Math.abs(o.y - t.y) < 110) {
             this.hurt(o, ITEMS.feder.d * (Math.abs(o.x - t.x) < 66 ? 1.4 : 0.7), t.id, 'feder');
           }
@@ -294,7 +301,7 @@ class Sim {
       }
     }
     if (!t.walking) t.steam = Math.min(100, t.steam + 9 * dt);
-    if (t.y > this.water + 30 + (t.legs ? LEGLIFT : 0)) this.drip(t, 24, dt, -1, 'wasser');
+    if (t.y > this.water + 30 + (t.legs ? LEGLIFT : 0)) this.drip(t, this.hp * 0.2, dt, -1, 'wasser');
   }
 
   _hitTower(s, x, y) {
@@ -410,7 +417,7 @@ class Sim {
         if (d < 130) this.drip(t, 13, dt, h.o, 'strudel');
       }
     }
-    if (h.bite <= 0) { h.bite = 0.28; this.op('c', Math.round(h.x), Math.round(h.y + 12), Math.round(30 + 26 * h.t)); }
+    if (h.bite <= 0) { h.bite = 0.28; this.crater(Math.round(h.x), Math.round(h.y + 12), Math.round(30 + 26 * h.t)); }
     if (h.t > 3) { h.dead = true; this.explode(h.x, h.y, ITEMS.strudel.r, ITEMS.strudel.d, 'strudel', h.o); }
   }
   _stepQuake(q, dt) {

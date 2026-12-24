@@ -31,7 +31,7 @@ class App {
   constructor() {
     this.audio = new Sound(); this.view = new View($('#buehne'), this.audio); this.model = new Model();
     this.me = { name: pick(HUMAN_NAMES), color: (Math.random() * COLORS.length) | 0, design: (Math.random() * DESIGNS.length) | 0, ...Store.get('ich', {}) };
-    this.opts = { cpu: 3, level: 0, rounds: 5, biome: 'zufall', ...Store.get('opts', {}) }; this.opts.raum = { cpu: 1, level: 1, rounds: 5, biome: 'zufall', ...this.opts.raum };
+    this.opts = { cpu: 3, level: 0, hp: LEBEN0, rounds: 5, biome: 'zufall', ...Store.get('opts', {}) }; this.opts.raum = { cpu: 1, level: 1, hp: LEBEN0, rounds: 5, biome: 'zufall', ...this.opts.raum };
     this.me.uid = this._uid(); this.uids = [this.me.uid]; this.seats = []; this.dead = new Set(); this.keys = new Set(); this.zielT = 0; this.wahl = { tempo: 1, links: false, vib: true, ...Store.get('wahl', {}) }; this.watch = false; this.code = ''; this.shareUrl = ''; this.shareHint = '';
     this.ui = new UI(this); this.view.onHurt = n => this.buzz(clamp(n * 3, 20, 120));
     this._input(); this.demo(); this.ui.show('titel');

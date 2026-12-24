@@ -4,11 +4,11 @@
 
 const BIOME_IDS = ['wiese', 'abend', 'nacht', 'frost', 'duene', 'glut'];
 const worldWidth = n => [1560, 1560, 1560, 1680, 1860, 2060, 2240][clamp(n, 0, 6)];
-const START_KIT = { drilling: 2, brummer: 1, kuppel: 1 };
+const START_KIT = { drilling: 4, hopser: 2, brummer: 2, kuppel: 1, flicken: 1 };
 
 class Match {
   constructor(cfg, onEvent) {
-    this.cfg = { rounds: 5, cpu: 3, level: 1, biome: 'zufall', start: 600, multi: false, attract: false, ...cfg };
+    this.cfg = { rounds: 5, cpu: 3, level: 1, biome: 'zufall', hp: LEBEN0, start: 600, multi: false, attract: false, ...cfg };
     this.onEvent = onEvent; this.players = []; this.phase = 'lobby'; this.round = 0;
     this.sim = null; this.acc = 0; this.scale = 1; this.slowT = 0; this.timer = 0; this.paused = false;
     this.roundEv = null; this.lastBiome = '';
@@ -60,7 +60,7 @@ class Match {
     this._roster();
   }
   setCfg(c) { Object.assign(this.cfg, c); this.emit('cfg', this._cfg()); this.fillBots(); }
-  _cfg() { const { rounds, cpu, level, biome, multi } = this.cfg; return { rounds, cpu, level, biome, multi }; }
+  _cfg() { const { rounds, cpu, level, biome, hp, multi } = this.cfg; return { rounds, cpu, level, biome, hp, multi }; }
   rosterRows() { return this.players.map(p => [p.id, p.uid, p.name, p.color, p.design, p.ai, p.conn ? 1 : 0, p.ready ? 1 : 0, p.stars, p.kills, p.dmg, p.wins]); }
   _roster() { this.emit('roster', this.rosterRows()); }
   _inv(p) { if (p.ai < 0) this.emit('inv', p.id, p.money, { ...p.inv }, { ...p.equip }); }
@@ -73,11 +73,11 @@ class Match {
     let biome = this.cfg.biome;
     if (!BIOME_IDS.includes(biome)) biome = pick(BIOME_IDS.filter(b => b !== this.lastBiome));
     this.lastBiome = biome;
-    const style = pick(STYLES), floodAt = 62 + this.players.length * 4;
+    const style = pick(STYLES), floodAt = (62 + this.players.length * 4) * (0.35 + (this.cfg.hp / 100) * 0.6);   // mehr Leben, längere Runde: die Flut kommt entsprechend später
     // im ersten Gefecht darf jeder die Wanderbeine ausprobieren
     if (this.round === 1 && !this.cfg.attract) for (const p of this.players) p.equip.beine = 1;
     for (const p of this.players) { p.rDmg = p.rKills = 0; p.ready = false; p.receipts = []; if (p.bot) p.bot = new Bot(p.ai >= 0 ? p.ai : 1); }
-    this.sim = new Sim({ seed, W, style, players: this.players, bank: this, floodAt: this.cfg.attract ? 999 : floodAt, wind0: Math.round(rand(-30, 30)) });
+    this.sim = new Sim({ seed, W, style, players: this.players, bank: this, hp: this.cfg.attract ? 100 : this.cfg.hp, floodAt: this.cfg.attract ? 999 : floodAt, wind0: Math.round(rand(-30, 30)) });
     this.scale = 1; this.slowT = 0; this.timer = this.cfg.attract ? 0.6 : 3.4; this.ending = false;
     this.roundEv = ['round', this.round, seed, biome, style, W, this.players.length];
     for (const p of this.players) this._inv(p);
@@ -92,14 +92,16 @@ class Match {
     p.inv[id]--; if (p.ai < 0) this.emit('amm', pid, id, p.inv[id]);
     return true;
   }
-  damage(src, dst, n) { const p = this.player(src); if (p) { p.dmg += n; p.rDmg += n; p.money += n * 5; } }
+  damage(src, dst, n) { const p = this.player(src); if (p) { p.dmg += n; p.rDmg += n; p.money += n * this.lohn; } }
+  /* Taler je Schadenspunkt: ein voll abgeräumter Turm bringt bei jedem Leben ähnlich viel, bei längeren Runden etwas mehr */
+  get lohn() { return this.cfg.hp <= 150 ? 4 : this.cfg.hp <= 300 ? 3 : 2; }
   kill(src, dst) { const p = this.player(src); if (p && src !== dst) { p.kills++; p.rKills++; p.stars++; p.money += 250; } }
   loot(pid) {
     const p = this.player(pid), r = Math.random(); let label;
     if (r < 0.28) { p.money += 250; label = '+250 Taler'; }
     else {
       const id = r < 0.42 ? pick(['flicken', 'kuppel']) : pick(['brummer', 'regen', 'nase', 'hopser', 'maulwurf', 'beben', 'lanze', 'frost', 'feuer', 'portal', 'feder', 'luftpost', 'strudel']);
-      const n = ITEMS[id].pack > 1 ? 2 : 1; p.inv[id] = (p.inv[id] || 0) + n; label = `${n}× ${ITEMS[id].n}`;
+      const n = Math.ceil(ITEMS[id].pack / 2); p.inv[id] = (p.inv[id] || 0) + n; label = `${n}× ${ITEMS[id].n}`;
     }
     this._inv(p); return label;
   }
@@ -108,7 +110,7 @@ class Match {
     this.ending = true; this.timer = 5.2; this.slowT = 1.5; this.scale = 0.28;
     const w = this.player(this.sim.winner);
     if (w) { w.stars += 3; w.wins++; w.money += 400; }
-    const rows = this.players.map(p => { p.money += 400; return [p.id, p.rDmg, p.rKills, 400 + p.rDmg * 5 + p.rKills * 250 + (p === w ? 400 : 0)]; });
+    const rows = this.players.map(p => { p.money += 400; return [p.id, p.rDmg, p.rKills, 400 + p.rDmg * this.lohn + p.rKills * 250 + (p === w ? 400 : 0)]; });
     for (const p of this.players) p.equip = {};
     this.emit('end', this.sim.winner, rows); this._roster();
   }
@@ -174,7 +176,9 @@ class Match {
       if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.scale = 1; }
       const sim = this.sim;
       if (!sim.live && !this.ending) { this.timer -= dt; if (this.timer <= 0) { sim.live = true; this.emit('go'); } }
-      this.acc = Math.min(this.acc + dt * this.scale, 0.2);
+      // online nur noch Computer übrig: zügig zu Ende, damit niemand lange zusehen muss
+      const rest = this.cfg.multi && sim.live && !this.ending && !this.players.some(p => p.ai < 0 && p.conn && sim.tower(p.id)?.alive);
+      this.acc = Math.min(this.acc + dt * this.scale * (rest ? 2.5 : 1), 0.2);
       if (this.calm > 0 && sim.live) this.calm -= dt;   // allererste Partie: die Computer warten auf deinen ersten Schuss
       while (this.acc >= TICK) {
         this.acc -= TICK;

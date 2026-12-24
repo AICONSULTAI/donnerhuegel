@@ -77,7 +77,7 @@ async function multi(part, fake, extra) {
 }
 
 async function solo(part) {
-  const p = await open('Allein', LAPTOP); await p.click('#btnSolo'); await until(p, 'app.model.live'); const a0 = await p.evaluate('app.seats[0].ang');
+  const p = await open('Allein', LAPTOP); await p.click('#btnOptionen'); await p.click('#dialog button:has-text("Viel")'); await p.click('#dialog .btn.rot'); await until(p, 'app.model.live'); assert.equal(await p.evaluate('app.src.match.sim.towers[0].maxHp'), 500, 'gewähltes Leben gilt'); const a0 = await p.evaluate('app.seats[0].ang');
   await p.keyboard.down('ArrowLeft'); await p.waitForTimeout(300); await p.keyboard.up('ArrowLeft'); assert.ok((await p.evaluate('app.seats[0].ang')) > a0 + 1); await p.keyboard.press('KeyE'); assert.equal(await p.evaluate('app.seats[0].weapon'), 'drilling'); await p.keyboard.press('Space', { delay: 350 }); await until(p, 'app.src.match.sim.tower(app.seats[0].pid).cool>0'); say(part, 'Tastatur: zielen, Waffe, Feuer');
   const x = await p.evaluate('app.src.match.sim.tower(0).x'), k = x > 780 ? 'KeyA' : 'KeyD'; await p.keyboard.down(k); await until(p, x => Math.abs(app.src.match.sim.tower(0).x - x) > 10, x, 5000); await p.keyboard.up(k); say(part, 'Tastatur: laufen');
   await p.keyboard.press('Escape'); assert.ok(await p.evaluate('app.src.match.paused')); await p.keyboard.press('Escape'); await until(p, '!app.src.match.paused', null, 3000); say(part, 'Pause');
@@ -89,7 +89,7 @@ async function duo(part) {
   await p.evaluate(() => { const s = app.src.match.sim; for (const t of s.towers.slice(1)) s.hurt(t, 999, 0, 'kugel'); }); await until(p, 'app.phase==="shop"'); const t1 = await p.textContent('#ladenTitel'); await p.click('#ladenFertig'); assert.notEqual(await p.textContent('#ladenTitel'), t1); await p.click('#ladenFertig'); await until(p, 'app.model.round===2'); say(part, 'zu zweit an einer Tastatur, Laden nacheinander');
 }
 async function ganz(part) {   // eine ganze Partie im Zeitraffer bis zur Siegerehrung, dann Revanche
-  const p = await open('Ganz', HANDY); await p.evaluate(() => { app.opts.rounds = 3; app.startSolo(); }); await p.evaluate(() => { window.__t = setInterval(() => { if (!app.src) return; if (app.phase === 'battle') app.src.speed = 12; else if (app.phase === 'shop') app.ui.shopDone(); }, 100); });
+  const p = await open('Ganz', HANDY); await p.evaluate(() => { app.opts.rounds = 3; app.opts.hp = 150; app.startSolo(); }); await p.evaluate(() => { window.__t = setInterval(() => { if (!app.src) return; if (app.phase === 'battle') app.src.speed = 12; else if (app.phase === 'shop') app.ui.shopDone(); }, 100); });
   await until(p, 'app.phase==="final"', null, 55000); await p.evaluate('clearInterval(window.__t)'); await p.waitForTimeout(500); await shot(p, 'finale'); await p.click('#btnNochmal'); await until(p, 'app.model.round===1&&app.phase==="battle"'); say(part, 'ganze Partie bis zum Sieger, Revanche');
 }
 

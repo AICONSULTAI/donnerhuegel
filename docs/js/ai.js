@@ -21,7 +21,7 @@ class Bot {
     const p = this.plan;
     if (Math.abs(me.ang - p.ang) < 0.4 && Math.abs(me.pow - p.pow) < 0.6 && me.cool <= 0 && me.frozen <= 0 && !me.air) {
       me.weapon = p.id;
-      if (act.fire(p.id)) { this.err *= this.L.learn; }
+      if (act.fire(p.id)) this.err = Math.max(this.L.ruhe, this.err * this.L.learn);
       this.plan = null; this.think = this.L.react * (0.5 + Math.random());
     }
   }
@@ -51,9 +51,11 @@ class Bot {
   _pickTarget(sim, me) {
     const foes = sim.towers.filter(t => t.alive && t.id !== me.id);
     if (!foes.length) return null;
+    // nicht alle auf einen: wen schon andere aufs Korn nehmen, der ist weniger interessant
+    const crowd = t => sim.towers.filter(o => o.alive && o !== me && o.goal === t.id).length;
     const cur = foes.find(t => t.id === this.target);
-    if (cur && Math.random() < 0.72) return cur;
-    const w = foes.map(t => 1 + (me.lastHit === t.id ? 1.6 : 0) + (1 - t.hp / t.maxHp) + 500 / (200 + Math.abs(t.x - me.x)));
+    if (cur && Math.random() < (crowd(cur) ? 0.4 : 0.72)) return cur;
+    const w = foes.map(t => (1 + (me.lastHit === t.id ? 1.6 : 0) + (1 - t.hp / t.maxHp) * 0.6 + 500 / (200 + Math.abs(t.x - me.x))) / (1 + 2 * crowd(t)));
     let r = Math.random() * w.reduce((a, b) => a + b, 0);
     for (let i = 0; i < foes.length; i++) if ((r -= w[i]) < 0) return foes[i];
     return foes[0];
@@ -62,10 +64,10 @@ class Bot {
   _plan(sim, me, inv) {
     const t = this._pickTarget(sim, me); if (!t) return null;
     if (t.id !== this.target || Math.abs(sim.wind - this.lastWind) > 14) this.err = Math.max(this.err, t.id !== this.target ? 1.1 : 0.7);
-    this.target = t.id; this.lastWind = sim.wind;
+    this.target = me.goal = t.id; this.lastWind = sim.wind;
     const has = id => (inv[id] || 0) > 0;
     // Notausgang: steht im Nassen oder ist fast hin
-    if ((me.y > sim.water - 30 || (me.hp < 30 && Math.random() < 0.3)) && (has('portal') || has('feder'))) {
+    if ((me.y > sim.water - 30 || (me.hp < me.maxHp * 0.25 && Math.random() < 0.3)) && (has('portal') || has('feder'))) {
       const id = has('portal') ? 'portal' : 'feder';
       let bx = me.x, by = 1e9;
       for (let x = 80; x < sim.W - 80; x += 40) {
