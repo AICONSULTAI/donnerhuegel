@@ -163,9 +163,9 @@ class App {
     cv.addEventListener('pointermove', e => {
       const s = this.seats[0]; if (!s || busy() || duo()) return;
       if (mouse(e)) { this.aimAt(s, e.clientX, e.clientY); return; }
-      if (e.pointerId !== id) return; if (!far && Math.hypot(e.clientX - sx, e.clientY - sy) < 7) return; far = true; this.aimAt(s, e.clientX, e.clientY);
+      if (e.pointerId !== id) return; if (!far && Math.hypot(e.clientX - sx, e.clientY - sy) < 7) return; far = true; this.finger = [e.clientX, e.clientY]; this.aimAt(s, ...this.finger);
     });
-    const end = cancel => e => { if (e.pointerId !== id) return; id = null; if (mouse(e)) this.release(this.seats[0], cancel, e.timeStamp); }; cv.addEventListener('pointerup', end(false)); cv.addEventListener('pointercancel', end(true));
+    const end = cancel => e => { if (e.pointerId !== id) return; id = this.finger = null; if (mouse(e)) this.release(this.seats[0], cancel, e.timeStamp); }; cv.addEventListener('pointerup', end(false)); cv.addEventListener('pointercancel', end(true));
     // Mausrad blättert durch die Waffen; Trackpads schicken viele kleine Schritte, darum sammeln
     $('#hud').addEventListener('wheel', e => this._wheel(e), { passive: false }); cv.addEventListener('wheel', e => this._wheel(e), { passive: false });
     this._wheel = e => { const s = this.seats[0], now = performance.now(); if (!s || busy() || duo()) return; e.preventDefault(); if (now - wheelT > 300) wheel = 0; wheelT = now; wheel += (e.deltaY || e.deltaX) * (e.deltaMode ? 33 : 1); if (Math.abs(wheel) >= 45 && now > (this.wheelN || 0)) { this.cycle(s, Math.sign(wheel)); wheel = 0; this.wheelN = now + 90; } };
@@ -224,7 +224,7 @@ class App {
       if (this.src && !this.bg) S = src.state();
     }
     if (this.bg) { this.bg.update(dt); for (const ev of this.bg.take()) this.view.handle(ev); S = this.bg.state(); }
-    if (!S || !S.towers) return; const battle = this.phase === 'battle' && !this.bg, aim = {}; let show = false; this.towers = battle ? S.towers : null;
+    if (!S || !S.towers) return; const battle = this.phase === 'battle' && !this.bg, aim = {}; let show = false; this.towers = battle ? S.towers : null; if (this.finger && this.seats[0] && !this.ui.blocked) this.aimAt(this.seats[0], ...this.finger);   // auch wenn sich Bild oder Turm bewegen
     if (battle) for (const s of this.seats) { this._seatFrame(s, S, dt, now); if (this.model.live || this.model.phaseEnd) aim[s.pid] = s; if (s.held || s.show > now) show = true; }
     this.view.frame(this.src?.match?.paused ? 0.0001 : dt, S, { meIds: battle ? this.seats.map(s => s.pid) : [], aim: battle && !this.model.last ? aim : null, dragging: show, still: now < this.zielT, plain: !!this.bg || this.phase === 'final' || this.phase === 'shop' });
     if (battle) this.ui.frame(S); else if (this.phase === 'shop') this.ui.shopFrame();

@@ -202,7 +202,7 @@ class UI {
     const box = $('#waffen'), ids = app.arms(s), n = id => (id === 'kugel' ? '∞' : String(inv.inv[id])), rad = this._isWheel(ids.length), key = ids.join() + rad;
     if (key === this.armKey) for (const b of box.children) b.lastChild.textContent = n(b.dataset.id);
     else {
-      this.armKey = key; this.rad = rad; $('#hud').classList.toggle('rad', rad); this.rollT = performance.now() + 300;   // das Rad läuft im Kreis: drei gleiche Runden, die mittlere zählt
+      this.armKey = key; this.rad = rad; this.onWheel = false; $('#hud').classList.toggle('rad', rad); this.rollT = performance.now() + 300;   // das Rad läuft im Kreis: drei gleiche Runden, die mittlere zählt
       box.replaceChildren(...(rad ? [0, 1, 2] : [1]).flatMap(k => ids.map((id, i) => el('button', { class: 'waffe', 'data-taste': i < 9 ? i + 1 : null, onpointerenter: e => e.pointerType === 'mouse' && this.armInfo(id), onpointerleave: e => e.pointerType === 'mouse' && this.armInfo(null), role: 'option', tabindex: k === 1 ? null : -1, 'aria-hidden': k === 1 ? null : 'true', 'data-id': id, 'aria-label': `${ITEMS[id].n}${id === 'kugel' ? '' : ', ' + inv.inv[id] + ' übrig'}`, onclick: e => { this.tapped = e.currentTarget; app.choose(s, id); this.tapped = null; } }, Art.icon(id, 44), el('b', {}, n(id))))));
       if (rad) { const b = box.children[ids.length + Math.max(0, ids.indexOf(s.weapon))]; box.scrollLeft = this._mid(b); }
     }
@@ -223,17 +223,17 @@ class UI {
   }
   /* Handy: Passen alle Waffen aufs Brett, wählt der Finger im Darüberwischen. Sonst ist das Brett ein Rad, und was in der Mitte rastet, ist geladen. */
   _wheelBar() {
-    const box = $('#waffen'), touch = () => { this.rollT = 0; }, seat = () => (this.duo ? null : this.app.seats[0]);
-    box.addEventListener('pointerdown', touch); box.addEventListener('touchmove', e => { touch(); const s = seat(), q = e.touches[0]; if (this.rad || !s) return; const b = document.elementFromPoint(q.clientX, box.getBoundingClientRect().top + 40)?.closest?.('.waffe'); if (b) { this.tapped = b; this.app.choose(s, b.dataset.id); this.tapped = null; } }, { passive: true });
+    const box = $('#waffen'), touch = () => { this.rollT = 0; }, later = () => { clearTimeout(this.stillT); this.stillT = setTimeout(() => this._recentre(), 160); }, seat = () => (this.duo ? null : this.app.seats[0]);
+    box.addEventListener('pointerdown', touch); box.addEventListener('touchstart', () => { this.onWheel = true; }, { passive: true }); for (const n of ['touchend', 'touchcancel']) box.addEventListener(n, () => { this.onWheel = false; later(); }); box.addEventListener('touchmove', e => { touch(); const s = seat(), q = e.touches[0]; if (this.rad || !s) return; const b = document.elementFromPoint(q.clientX, box.getBoundingClientRect().top + 40)?.closest?.('.waffe'); if (b) { this.tapped = b; this.app.choose(s, b.dataset.id); this.tapped = null; } }, { passive: true });
     box.addEventListener('scroll', () => {
-      const s = seat(); if (!this.rad || !s) return; clearTimeout(this.stillT); this.stillT = setTimeout(() => this._recentre(), 160);
+      const s = seat(); if (!this.rad || !s) return; later();
       if (performance.now() < (this.rollT || 0)) return; const b = this._nearest(); if (b && b.getAttribute('aria-selected') !== 'true') { if (b.dataset.id !== s.weapon) this.app.choose(s, b.dataset.id, true); this.pickMark(b); }
     }, { passive: true });
   }
   pickMark(cur) { for (const b of $('#waffen').children) b.setAttribute('aria-selected', b === cur); }
-  /* Rad steht: unbemerkt in die mittlere Runde zurücksetzen */
+  /* Rad steht und kein Finger liegt darauf: unbemerkt in die mittlere Runde zurücksetzen */
   _recentre() {
-    const box = $('#waffen'), n = box.children.length / 3, b = this._nearest(), i = [...box.children].indexOf(b); if (!this.rad || !b || (i >= n && i < 2 * n)) return;
+    if (this.onWheel) return; const box = $('#waffen'), n = box.children.length / 3, b = this._nearest(), i = [...box.children].indexOf(b); if (!this.rad || !b || (i >= n && i < 2 * n)) return;
     const to = box.children[n + (i % n)]; this.rollT = performance.now() + 120; box.style.scrollSnapType = 'none'; box.scrollLeft += this._mid(to) - this._mid(b); box.style.scrollSnapType = ''; if (b.getAttribute('aria-selected') === 'true') this.pickMark(to);
   }
   duoBoard() {

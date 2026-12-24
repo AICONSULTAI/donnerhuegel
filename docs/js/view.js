@@ -275,7 +275,7 @@ class View {
     const cam = this.cam; let gs = this.base, gx, gy; const viewH = this.vh / gs; this.shake = Math.max(0, this.shake - dt * 1.5);
     const bottom = 1016 + (this.inset / gs) * 0.62; gx = this.W / 2; gy = bottom - viewH / 2;
     if (this.vw / gs < this.W - 60) {   // Hochformat: dem eigenen Turm und dem eigenen Schuss folgen
-      const me = S.towers.find(t => ui.meIds.includes(t.id) && t.alive) || S.towers.find(t => t.alive), shot = me && S.shots.find(s => s.o === me.id && s.k !== 'flamme'); let fx = me ? me.x + Math.cos(rad(ui.aim?.[me.id]?.ang ?? me.ang)) * (this.vw / gs) * 0.3 : this.W / 2; if (shot) fx = shot.x; if (ui.still) fx = this.fx ?? fx; this.fx = fx;   // beim Zielen steht das Bild still, sonst liefe es vor dem Finger weg
+      const me = S.towers.find(t => ui.meIds.includes(t.id) && t.alive) || S.towers.find(t => t.alive), shot = me && S.shots.find(s => s.o === me.id && s.k !== 'flamme'), look = me && ui.still && this.look != null ? this.look : me ? Math.cos(rad(ui.aim?.[me.id]?.ang ?? me.ang)) : 0; let fx = me ? me.x + look * (this.vw / gs) * 0.3 : this.W / 2; if (shot && !ui.still) fx = shot.x; this.look = look;   // beim Zielen bleibt das Bild beim eigenen Turm und schwenkt nicht mit, sonst liefe es vor dem Finger weg
       const half = this.vw / gs / 2; gx = clamp(fx, half - 30, this.W - half + 30);
     }
     if (this.focus) { this.focus.t += dt; const t = S.towers.find(q => q.id === this.focus.id); if (t) { const k = smooth(sat(this.focus.t / 0.8)) * (this.reduced ? 0.4 : 1); gs = lerp(gs, Math.max(gs * 1.7, 0.62), k); gx = lerp(gx, t.x, k); gy = lerp(gy, t.y - 90, k); } }
