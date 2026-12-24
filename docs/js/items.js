@@ -8,26 +8,26 @@
 const LEBEN = [[150, 'Wenig'], [300, 'Normal'], [500, 'Viel']], LEBEN0 = 300;
 
 const ITEMS = {
-  kugel:     { n: 'Eisenkugel',    g: 'schuss', price: 0,    pack: Infinity, reload: 1.6, r: 50,  d: 20, txt: 'Ehrliche Handarbeit. Geht nie aus.' },
-  drilling:  { n: 'Drilling',      g: 'schuss', price: 250,  pack: 5, reload: 2.0, r: 42,  d: 13, txt: 'Drei Kugeln auf einmal, leicht gefächert.' },
-  hopser:    { n: 'Hopser',        g: 'schuss', price: 250,  pack: 5, reload: 2.1, r: 46,  d: 15, txt: 'Springt viermal auf und knallt jedes Mal.' },
-  fass:      { n: 'Rollfass',      g: 'schuss', price: 300,  pack: 5, reload: 2.1, r: 74,  d: 30, txt: 'Rollt den Hang hinab, bis es jemanden trifft.' },
-  maulwurf:  { n: 'Maulwurf',      g: 'schuss', price: 300,  pack: 5, reload: 2.2, r: 108, d: 26, txt: 'Bohrt sich ein und sprengt den Boden unter den Füßen weg.' },
-  brummer:   { n: 'Brummer',       g: 'schuss', price: 350,  pack: 5, reload: 2.4, r: 96,  d: 36, txt: 'Großer Krater, großer Ärger.' },
-  frost:     { n: 'Eisblume',      g: 'schuss', price: 350,  pack: 3, reload: 2.3, r: 96,  d: 10, txt: 'Friert Türme vier Sekunden lang ein.' },
-  feuer:     { n: 'Drachenöl',     g: 'schuss', price: 400,  pack: 3, reload: 2.5, r: 30,  d: 8,  txt: 'Brennendes Öl, das bergab läuft.' },
-  regen:     { n: 'Kronenregen',   g: 'schuss', price: 450,  pack: 3, reload: 2.7, r: 46,  d: 14, txt: 'Zerplatzt am höchsten Punkt in sieben Bomben.' },
-  beben:     { n: 'Paukenschlag',  g: 'schuss', price: 450,  pack: 3, reload: 2.5, r: 56,  d: 15, txt: 'Eine Bodenwelle schleudert alle in die Luft.' },
-  lanze:     { n: 'Lichtlanze',    g: 'schuss', price: 500,  pack: 3, reload: 2.5, r: 13,  d: 32, txt: 'Schnurgerade, mitten durch den Berg.' },
-  nase:      { n: 'Spürnase',      g: 'schuss', price: 550,  pack: 3, reload: 2.5, r: 60,  d: 25, txt: 'Rakete, die sich den nächsten Gegner sucht.' },
-  luftpost:  { n: 'Luftpost',      g: 'schuss', price: 700,  pack: 2, reload: 3.0, r: 56,  d: 20, txt: 'Leuchtsignal. Der Doppeldecker wirft sieben Pakete ab.' },
-  strudel:   { n: 'Strudel',       g: 'schuss', price: 800,  pack: 2, reload: 3.1, r: 130, d: 30, txt: 'Verschluckt Erde, Kugeln und Türme.' },
-  sonne:     { n: 'Sonnensturz',   g: 'schuss', price: 1200, pack: 1, reload: 3.8, r: 235, d: 110, txt: 'Danach ist da kein Hügel mehr.' },
+  kugel:     { n: 'Eisenkugel',    g: 'schuss', price: 0,    pack: Infinity, reload: 2.0, r: 50,  d: 20, txt: 'Ehrliche Handarbeit. Geht nie aus.' },
+  drilling:  { n: 'Drilling',      g: 'schuss', price: 250,  pack: 5, reload: 2.5, r: 42,  d: 13, txt: 'Drei Kugeln auf einmal, leicht gefächert.' },
+  hopser:    { n: 'Hopser',        g: 'schuss', price: 250,  pack: 5, reload: 2.6, r: 46,  d: 15, txt: 'Springt viermal auf und knallt jedes Mal.' },
+  fass:      { n: 'Rollfass',      g: 'schuss', price: 300,  pack: 5, reload: 2.6, r: 74,  d: 30, txt: 'Rollt den Hang hinab, bis es jemanden trifft.' },
+  maulwurf:  { n: 'Maulwurf',      g: 'schuss', price: 300,  pack: 5, reload: 2.8, r: 108, d: 26, txt: 'Bohrt sich ein und sprengt den Boden unter den Füßen weg.' },
+  brummer:   { n: 'Brummer',       g: 'schuss', price: 350,  pack: 5, reload: 3.0, r: 96,  d: 36, txt: 'Großer Krater, großer Ärger.' },
+  frost:     { n: 'Eisblume',      g: 'schuss', price: 350,  pack: 3, reload: 2.9, r: 96,  d: 10, txt: 'Friert Türme vier Sekunden lang ein.' },
+  feuer:     { n: 'Drachenöl',     g: 'schuss', price: 400,  pack: 3, reload: 3.1, r: 30,  d: 8,  txt: 'Brennendes Öl, das bergab läuft.' },
+  regen:     { n: 'Kronenregen',   g: 'schuss', price: 450,  pack: 3, reload: 3.4, r: 46,  d: 14, txt: 'Zerplatzt am höchsten Punkt in sieben Bomben.' },
+  beben:     { n: 'Paukenschlag',  g: 'schuss', price: 450,  pack: 3, reload: 3.1, r: 56,  d: 15, txt: 'Eine Bodenwelle schleudert alle in die Luft.' },
+  lanze:     { n: 'Lichtlanze',    g: 'schuss', price: 500,  pack: 3, reload: 3.1, r: 13,  d: 32, txt: 'Schnurgerade, mitten durch den Berg.' },
+  nase:      { n: 'Spürnase',      g: 'schuss', price: 550,  pack: 3, reload: 3.1, r: 60,  d: 25, txt: 'Rakete, die sich den nächsten Gegner sucht.' },
+  luftpost:  { n: 'Luftpost',      g: 'schuss', price: 700,  pack: 2, reload: 3.8, r: 56,  d: 20, txt: 'Leuchtsignal. Der Doppeldecker wirft sieben Pakete ab.' },
+  strudel:   { n: 'Strudel',       g: 'schuss', price: 800,  pack: 2, reload: 3.9, r: 130, d: 30, txt: 'Verschluckt Erde, Kugeln und Türme.' },
+  sonne:     { n: 'Sonnensturz',   g: 'schuss', price: 1200, pack: 1, reload: 4.8, r: 235, d: 110, txt: 'Danach ist da kein Hügel mehr.' },
 
   beine:     { n: 'Wanderbeine',   g: 'gang',   price: 450,  pack: 1, runde: true, txt: 'Dein Turm läuft! Gilt eine Runde, solange Dampf da ist.' },
-  feder:     { n: 'Sprungfeder',   g: 'gang',   price: 250,  pack: 3, reload: 1.8, r: 0, d: 20, txt: 'Hüpf, wohin du zielst, und plätte, wer dort steht.' },
-  portal:    { n: 'Portalkugel',   g: 'gang',   price: 300,  pack: 3, reload: 1.8, r: 0, d: 0,  txt: 'Wo sie landet, stehst du.' },
-  wall:      { n: 'Erdwall',       g: 'gang',   price: 150,  pack: 5, reload: 1.5, r: 0, d: 0,  txt: 'Schüttet einen Hügel auf. Als Deckung oder als Gemeinheit.' },
+  feder:     { n: 'Sprungfeder',   g: 'gang',   price: 250,  pack: 3, reload: 2.3, r: 0, d: 20, txt: 'Hüpf, wohin du zielst, und plätte, wer dort steht.' },
+  portal:    { n: 'Portalkugel',   g: 'gang',   price: 300,  pack: 3, reload: 2.3, r: 0, d: 0,  txt: 'Wo sie landet, stehst du.' },
+  wall:      { n: 'Erdwall',       g: 'gang',   price: 150,  pack: 5, reload: 1.9, r: 0, d: 0,  txt: 'Schüttet einen Hügel auf. Als Deckung oder als Gemeinheit.' },
 
   kuppel:    { n: 'Schutzkuppel',  g: 'sofort', price: 300,  pack: 3, hp: 120, txt: 'Fängt neun Sekunden lang bis zu 120 Schaden ab.' },
   flicken:   { n: 'Flickzeug',     g: 'sofort', price: 250,  pack: 3, hp: 0.35, txt: 'Mauert sofort ein gutes Drittel deines Lebens wieder an.' },
@@ -54,11 +54,12 @@ const KINDS = ['kugel', 'drilling', 'hopser', 'fass', 'maulwurf', 'brummer', 'fr
 const EMOTES = ['Daneben!', 'Autsch!', 'Na warte …', 'Hihi!', 'Sitzt!', 'Prost!'];
 
 const BOT_NAMES = ['Graf Zack', 'Tante Trutz', 'Knurrfried', 'Oma Kanone', 'Baron Bumm', 'Schiefer Franz', 'Frau Donner', 'Bammelburg'];
-/* err/perr: Streuung von Winkel und Kraft · learn: wie schnell sie sich einschießen · ruhe: so viel Streuung bleibt immer */
+/* err/perr: Streuung von Winkel und Kraft · learn: wie schnell sie sich einschießen · ruhe: so viel Streuung bleibt immer
+   react: Denkpause in Sekunden. Wer reload ändert, muss sie mitziehen, sonst wird nur der Mensch langsamer. */
 const LEVELS = [
-  { n: 'Lehrling', err: 12,  perr: 14,  learn: 0.87, ruhe: 0.5, react: 2.3, dodge: 0.10 },
-  { n: 'Geselle',  err: 7,   perr: 9,   learn: 0.78, ruhe: 0.65, react: 1.8, dodge: 0.45 },
-  { n: 'Meister',  err: 3.2, perr: 4,   learn: 0.68, ruhe: 0.6, react: 1.1, dodge: 0.85 },
+  { n: 'Lehrling', err: 12,  perr: 14,  learn: 0.87, ruhe: 0.5, react: 2.9, dodge: 0.10 },
+  { n: 'Geselle',  err: 7,   perr: 9,   learn: 0.78, ruhe: 0.65, react: 2.3, dodge: 0.45 },
+  { n: 'Meister',  err: 3.2, perr: 4,   learn: 0.68, ruhe: 0.6, react: 1.4, dodge: 0.85 },
 ];
 
 const COLORS = [
