@@ -81,7 +81,7 @@ class PeerLink {
 
 /* Läuft hinter der Seite unser eigener Server? Sonst direkt verbinden. */
 let _server = null;
-const hasServer = () => (_server ??= /^http/.test(location.protocol) && !location.hostname.endsWith('.github.io') ? fetch('/ws/da', { cache: 'no-store' }).then(r => r.ok && r.json()).then(j => j?.donnerhuegel === 1).catch(() => false) : Promise.resolve(false));
+const hasServer = () => (_server ??= /^http/.test(location.protocol) && !location.hostname.endsWith('.github.io') ? fetch('/ws/da', { cache: 'no-store' }).then(r => r.ok && r.json()).then(j => j?.donnerhuegel === 1 && j).catch(() => false) : Promise.resolve(false));
 const openLink = async (code, host) => (inArtifact() ? RoomLink.open(code) : (await hasServer()) ? SocketLink.open(code) : PeerLink.open(code, host));
 
 const F = { alive: 1, air: 2, jump: 4, legs: 8, scope: 16, chute: 32, walking: 64, frozen: 128 };
@@ -171,7 +171,7 @@ class ClientNet {
   }
   _state(peer, g) {
     if (!g || !g.h) return; if (g.v !== PROTO) { this.fail = 'Der Gastgeber spielt eine andere Version. Ladet beide die Seite neu.'; return; }
-    if (g.bye) { this.bye = true; return; } const now = performance.now(); this.host = peer; this.lostT = 0; this.heard = now; this.hostPause = !!g.z;
+    if (g.bye) { this.bye = true; return; } const now = performance.now(); this.host = peer; this.lostT = 0; this.heard = now; this.silent = 0; this.hostPause = !!g.z;
     // Uhrabgleich: schnellstes Paket gewinnt, langsam nachgeben
     const o = g.t - now; if (this.off === null || o > this.off || Math.abs(o - this.off) > 1500) this.off = o; else this.off += (o - this.off) * 0.004;
     if (g.s) { const last = this.snaps.at(-1); if (!last || g.t > last.t) { this.snaps.push({ t: g.t, s: g.s }); if (this.snaps.length > 30) this.snaps.shift(); } }
@@ -193,11 +193,12 @@ class ClientNet {
     const s = JSON.stringify(o); if (force || s !== this.lastSent || this.idle > 1.2) { this.lastSent = s; this.idle = 0; this.link.send(o); }
   }
   tick(dt) {
-    this.idle = (this.idle || 0) + dt; this.acc += dt; if (this.acc > 0.062 || (this.urgent && this.acc > 0.02)) { this.acc = 0; this.urgent = false; this._send(); }
+    // Funkstille in eigener Spielzeit messen: wer selbst im Hintergrund war, soll nicht sofort rausfliegen
+    this.silent = (this.silent || 0) + Math.min(dt, 0.1); this.idle = (this.idle || 0) + dt; this.acc += dt; if (this.acc > 0.062 || (this.urgent && this.acc > 0.02)) { this.acc = 0; this.urgent = false; this._send(); }
     const rt = this.renderTime(); while (this.queue.length && this.queue[0][0] <= rt) this.onEvent(this.queue.shift()[1]);
   }
   renderTime() { return this.off === null ? -1 : performance.now() + this.off - this.link.delay; }
-  status() { const now = performance.now(); if (this.fail) return this.fail; if (this.bye) return 'Der Gastgeber hat den Raum geschlossen.'; if (!this.host && this.off === null && now - this.joinT > 9000) return 'Unter diesem Code wartet gerade niemand. Stimmt er?'; if (this.lostT && now - this.lostT > 12000) return 'Der Gastgeber ist weg.'; return ''; }
+  status() { const now = performance.now(); if (this.fail) return this.fail; if (this.bye) return 'Der Gastgeber hat den Raum geschlossen.'; if (!this.host && this.off === null && now - this.joinT > 9000) return 'Unter diesem Code wartet gerade niemand. Stimmt er?'; if ((this.lostT && now - this.lostT > 12000) || (this.off !== null && this.silent > (this.hostPause ? 90 : 15))) return 'Der Gastgeber ist weg.'; return ''; }
   lagging() { return this.off !== null && performance.now() - this.heard > 1800; }
 
   /* Zustand zum Zeitpunkt rt aus zwei Schnappschüssen */

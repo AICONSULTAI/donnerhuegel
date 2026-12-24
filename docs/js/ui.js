@@ -67,7 +67,7 @@ class UI {
   show(name) {
     this.screen = name; for (const s of ['titel', 'lobby', 'laden', 'finale']) $('#' + s).hidden = s !== name; $('#hud').hidden = name !== 'hud';
     if (name !== 'hud') { this.say(''); $('#rufe').hidden = true; }
-    if (name === 'titel') this.title();
+    if (name === 'titel') this.title(); this.resize();
   }
   title() {
     const me = this.app.me, s = Store.get('save', null), b = $('#btnWeiter');
@@ -153,7 +153,7 @@ class UI {
 
   /* ------------------------------------------------------- Gefecht --- */
   battle() { if (this.screen !== 'hud') this.show('hud'); this.count = 0; this.floodT = 0; this.duo = this.app.seats.length > 1; $('#uhr').classList.remove('flut'); $('#uhr').textContent = ''; $('#duo').hidden = !this.duo; $('#ansage').classList.remove('klein'); this.chips(); this.arms(); this.resize(); }
-  resize() { const v = this.app.view, own = this.screen === 'hud' && this.app.seats.length; v.inset = this.screen === 'titel' ? (v.portrait ? innerHeight * 0.62 : innerHeight < 560 ? 120 : 110) : !own ? 0 : v.portrait ? 330 : innerHeight < 560 ? 58 : 82; $('#drehen').hidden = !(this.screen === 'hud' && v.portrait && innerWidth < 700 && !Store.get('drehen', 0)); }
+  resize() { const v = this.app.view, own = this.screen === 'hud' && this.app.seats.length; v.inset = this.screen === 'titel' ? (v.portrait ? (innerHeight - $('#menu').getBoundingClientRect().top + 14) / 0.62 : innerHeight < 560 ? 120 : 110) : !own ? 0 : v.portrait ? 330 : innerHeight < 560 ? 58 : 82; $('#drehen').hidden = !(this.screen === 'hud' && v.portrait && innerWidth < 700 && !Store.get('drehen', 0)); }
   chips() {
     const m = this.model, dead = this.app.dead; $('#chips').replaceChildren(...m.players.map(p => el('div', { class: `chip${dead.has(p.id) ? ' tot' : ''}${this.app.uids.includes(p.uid) ? ' ich' : ''}`, style: { '--c': COLORS[p.color].c } }, el('i'), el('span', {}, p.name + (p.conn ? '' : ' (weg)')), p.stars ? el('b', {}, '★ ' + p.stars) : null)));
   }
@@ -244,8 +244,8 @@ class UI {
   /* -------------------------------------------------------- Finale --- */
   final() {
     this.show('finale'); this.resize(); const m = this.model, app = this.app, rows = m.final || [], first = m.player(rows[0]?.[0]), mine = first && app.uids.includes(first.uid) && app.uids.length === 1;
-    $('#finaleTitel').textContent = !first ? '' : mine ? 'Der Hügel gehört dir!' : `Der Hügel gehört ${first.name}!`; app.audio.play(mine || !app.seats.length || app.uids.length > 1 ? 'win' : 'lose');
-    const hMax = clamp(innerHeight * 0.36, 104, 250), order = rows.map((r, i) => ({ r, i, p: m.player(r[0]) })).filter(o => o.p), show = order.length > 2 ? [order[1], order[0], ...order.slice(2)] : order, size = clamp(innerHeight * 0.24, 66, 170);
+    $('#finaleTitel').textContent = !first ? '' : mine ? 'Der Hügel gehört dir!' : `${first.name} gehört der Hügel!`; app.audio.play(mine || !app.seats.length || app.uids.length > 1 ? 'win' : 'lose');
+    const hMax = clamp(innerHeight * 0.36, 138, 250), order = rows.map((r, i) => ({ r, i, p: m.player(r[0]) })).filter(o => o.p), show = order.length > 2 ? [order[1], order[0], ...order.slice(2)] : order, size = clamp(innerHeight * 0.2, 60, 170);
     $('#podest').replaceChildren(...show.map(({ r, i, p }) => el('div', { class: 'stufe' }, Art.portrait(p.design, p.color, i ? size * 0.8 : size, i > 2 ? 2 : i ? 1 : 0), el('span', {}, p.name), el('div', { style: { '--h': Math.round(hMax * [1, 0.76, 0.6, 0.48, 0.42, 0.38][i]) } }, el('b', {}, `${i + 1}.`), `★ ${r[1]}`, el('br'), el('small', {}, `${taler(r[4])} Schaden`)))));
     $('#btnNochmal').hidden = !app.isHost; $('#btnNochmal').textContent = app.multi ? 'Zurück in den Raum' : 'Revanche';
   }

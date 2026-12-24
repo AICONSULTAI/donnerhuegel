@@ -14,7 +14,7 @@ Es gibt nichts zu bauen. Settings → Pages → „Deploy from a branch" → Bra
 
 Mit einem kostenlosen GitHub-Konto geht das nur bei einem öffentlichen Repository, bei privaten braucht es GitHub Pro. Die Seite selbst ist in beiden Fällen für alle erreichbar.
 
-Dort verbinden sich die Geräte direkt miteinander (WebRTC über [PeerJS](https://peerjs.com)). Zum Finden nutzt PeerJS seinen öffentlichen Vermittlungsserver und einen STUN-Server von Google; beide sehen dabei die IP-Adressen der Mitspieler. In manchen Firmen- und Mobilfunknetzen kommt keine Direktverbindung zustande. Dann hilft einer der beiden nächsten Wege.
+Dort verbinden sich die Geräte direkt miteinander (WebRTC über [PeerJS](https://peerjs.com)). Zum Finden nutzt PeerJS seinen öffentlichen Vermittlungsserver und einen STUN-Server von Google; klappt es nicht direkt, laufen die Daten verschlüsselt über einen Umleitungsserver (TURN) von PeerJS. Diese Dienste sehen dabei die IP-Adressen der Mitspieler, und niemand garantiert, dass sie immer laufen. Kommt in einem Firmen- oder Mobilfunknetz gar keine Verbindung zustande, hilft einer der beiden nächsten Wege.
 
 ## Im eigenen WLAN
 
@@ -53,7 +53,7 @@ Liefert die Seite aus und leitet die Räume über ein Durable Object weiter. Fun
 | `view.js`, `art.js`, `biomes.js`, `audio.js` | Bild und Ton |
 | `ui.js`, `main.js` | Bedienung und Ablauf |
 
-Der Gastgeber rechnet, alle anderen bekommen Ereignisse und Schnappschüsse. Schließt der Gastgeber die Seite, endet die Partie. Fällt jemand anderes aus, übernimmt der Computer den Turm, bis die Person zurück ist.
+Der Gastgeber rechnet, alle anderen bekommen Ereignisse und Schnappschüsse. Schließt der Gastgeber die Seite oder sperrt er länger sein Handy, endet die Partie; am besten eröffnet jemand am Laptop. Fällt jemand anderes aus, übernimmt der Computer den Turm, bis die Person zurück ist.
 
 ## Tests
 

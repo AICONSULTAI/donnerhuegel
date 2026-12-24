@@ -100,7 +100,7 @@ class App {
     const tag = '#spiel-' + this.code.toLowerCase(), pub = document.querySelector('meta[name="dh-artefakt"]')?.content || '';
     if (inArtifact()) { this.shareUrl = pub ? pub + tag : ''; this.shareHint = pub ? 'Scannen oder Seite öffnen und den Code eintippen. Alle brauchen Zugriff auf dieses Artefakt.' : 'Die anderen öffnen dieselbe Seite und tippen den Code ein.'; return; }
     let base = location.origin + location.pathname; this.shareHint = 'Mit Handy oder Laptop scannen, oder dieselbe Seite öffnen und den Code eintippen.';
-    if (/^(localhost|127\.)/.test(location.hostname) && await hasServer()) { base = ''; try { const a = await (await fetch('/adresse')).json(); if (a[0]) { base = a[0]; this.shareHint = `Im selben WLAN scannen oder ${a[0].replace('http://', '').replace(/\/$/, '')} öffnen und den Code eintippen.`; } } catch { /* anderer Server */ } }
+    if (/^(localhost|127\.)/.test(location.hostname) && (await hasServer())?.lan) { base = ''; try { const a = await (await fetch('/adresse')).json(); if (a[0]) { base = a[0]; this.shareHint = `Im selben WLAN scannen oder ${a[0].replace('http://', '').replace(/\/$/, '')} öffnen und den Code eintippen.`; } } catch { /* anderer Server */ } }
     this.shareUrl = base ? base + tag : '';
   }
   _hash() { const m = location.hash.match(/^#spiel-([a-z]{4})$/i); if (m && cleanCode(m[1]) !== this.code) { $('#code').value = cleanCode(m[1]); this.join(m[1]); } }

@@ -124,19 +124,20 @@ kbd{font:800 15px "Alegreya Sans",sans-serif;background:var(--creme);color:var(-
 #ansage.klein{font-size:clamp(30px,6vw,72px)}#ansage span{display:inline-block;animation:knall .45s cubic-bezier(.2,1.7,.4,1)}#ansage small{display:block;font:700 clamp(17px,2.4vw,24px)/1.3 "Alegreya Sans",sans-serif;-webkit-text-stroke:0;text-shadow:0 0 6px var(--tinte),0 2px 0 var(--tinte);margin-top:14px}
 @keyframes knall{from{transform:scale(2.2);opacity:0}}
 #meldung{position:absolute;left:50%;translate:-50% 0;top:calc(64px + var(--st));max-width:88%;background:var(--tinte);color:var(--creme);border-radius:12px;padding:9px 18px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .25s;text-align:center;z-index:5}#meldung.da{opacity:1}
-#drehen{position:absolute;left:12px;right:12px;top:calc(120px + var(--st));background:var(--email);border:2px solid var(--tinte);border-radius:14px;padding:10px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;font-weight:700}#drehen .btn{flex:none}
+#drehen{position:absolute;left:12px;right:12px;bottom:calc(270px + var(--sb));background:var(--email);border:2px solid var(--tinte);border-radius:14px;padding:10px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;font-weight:700}#drehen .btn{flex:none}
 
 @media (max-height:560px){
   .tafel{padding:12px 16px;border-radius:16px}.btn.gross{font-size:19px;padding:7px 20px 9px;min-height:44px}#menu{gap:10px 12px}#titel{padding-top:calc(4px + var(--st));gap:6px}#logo{font-size:clamp(44px,min(12.5vw,27vh),110px)}
+  #finaleTitel{font-size:clamp(24px,min(5vw,11vh),44px)}
   .schild{min-height:40px;font-size:15.5px;padding:3px 11px}#feuer{width:88px;height:88px;font-size:22px}#sofort{right:calc(112px + var(--sr))}#beine{grid-template-columns:64px 64px}#beine button{height:58px}.waffe,.jetzt{width:48px;height:48px}#lade{width:calc(100% - 300px - var(--sl) - var(--sr));bottom:calc(3px + var(--sb))}#waffenName{font-size:15px}#tipp{bottom:calc(86px + var(--sb));font-size:16px;padding:4px 14px}
-  #ladenInhalt{grid-template-columns:186px minmax(0,1fr);gap:12px;margin-top:6px}.karten{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.karte{min-height:112px}.chip{height:21px;font-size:13px}#qr canvas{width:112px!important;height:112px!important}#codeGross{font-size:40px}#lobbyInhalt{gap:16px;padding:8px 2px}#spieler li{min-height:42px;font-size:16.5px}dialog{padding:16px 20px;font-size:16.5px}.stufe div{padding:5px 4px;line-height:1.15}.stufe div b{font-size:22px}.stufe div br+small{font-size:13px}
+  #ladenInhalt{grid-template-columns:186px minmax(0,1fr);gap:12px;margin-top:6px}.karten{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.karte{min-height:112px}.chip{height:21px;font-size:13px}#qr canvas{width:112px!important;height:112px!important}#codeGross{font-size:40px}#lobbyInhalt{gap:16px;padding:8px 2px}#spieler li{min-height:42px;font-size:16.5px}dialog{padding:16px 20px;font-size:16.5px}.stufe div{padding:4px 4px;line-height:1.1}.stufe div b{font-size:22px}.stufe div br+small{font-size:13px}
 }
 @media (max-width:720px){
   #lobbyInhalt{grid-template-columns:minmax(0,1fr)}#lobbyCode{flex-direction:row;flex-wrap:wrap;justify-content:center;max-width:none;text-align:left;gap:6px 16px}#codeHilfe{flex:1 1 170px}#qr canvas{width:112px!important;height:112px!important}
   #ladenInhalt{grid-template-columns:minmax(0,1fr);overflow:auto;display:block}#regal,#stand{overflow:visible}#stand{margin-bottom:14px}.tafel header{flex-wrap:wrap;gap:6px 12px}.tafel{padding:16px 14px}
 }
 @media (max-width:640px) and (orientation:portrait){
-  #lade{width:calc(100% - 20px);bottom:calc(128px + var(--sb))}#tipp{bottom:auto;top:calc(212px + var(--st))}#sofort{right:50%;translate:50% 0;bottom:calc(30px + var(--sb))}#chips{top:calc(54px + var(--st));max-width:44%}#mitte{left:calc(10px + var(--sl));translate:0 0}#menu{flex-direction:column}#menu .btn.gross{width:min(320px,86vw)}.profil{grid-template-columns:minmax(0,1fr);justify-items:center}.profil>div:last-child{width:100%}
+  #lade{width:calc(100% - 20px);bottom:calc(128px + var(--sb))}#tipp{bottom:auto;top:calc(212px + var(--st))}#sofort{right:50%;translate:50% 0;bottom:calc(30px + var(--sb))}#chips{top:calc(54px + var(--st));max-width:44%}#mitte{left:calc(10px + var(--sl));translate:0 0}#menu{flex-direction:column}#logo{font-size:17.2vw}#menu .btn.gross{width:min(320px,86vw)}.profil{grid-template-columns:minmax(0,1fr);justify-items:center}.profil>div:last-child{width:100%}
 }
 @media (hover:none) and (pointer:coarse){#btnDuo{display:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}

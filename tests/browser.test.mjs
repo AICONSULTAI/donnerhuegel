@@ -24,7 +24,7 @@ const FAKE_ROOM = () => {
     const say = m => chan.postMessage({ name, from: me, ...m });
     const hear = e => { const m = e.data; if (m.name !== name) return; if (m.bye) { if (peers.delete(m.from)) pend.left.push(S(m.from, {})); return; } if (Math.random() < 0.03) return; const neu = !peers.has(m.from); peers.set(m.from, m.p); pend[neu ? 'joined' : 'updated'].push(S(m.from, m.p)); if (neu) say({ p: mine }); }; chan.addEventListener('message', hear);
     const t = setInterval(() => { if (dirty) { dirty = false; window.__raum.gesendet++; say({ p: mine }); } if (fn && (pend.joined.length || pend.updated.length || pend.left.length)) { const c = { peers: [], joined: pend.joined.splice(0), updated: pend.updated.splice(0), left: pend.left.splice(0) }; fn(c); } }, 33);
-    addEventListener('pagehide', () => say({ bye: 1 })); say({ p: mine });
+    addEventListener('pagehide', () => window.__raum.absturz || say({ bye: 1 })); say({ p: mine });
     return { name, onPeers: f => { fn = f; return () => { fn = null; }; }, peers: () => [], presence: async patch => { const n = { ...mine }; for (const [k, v] of Object.entries(patch)) if (v === null) delete n[k]; else n[k] = v; try { check(n); const b = new TextEncoder().encode(JSON.stringify(n)).length; window.__raum.groesste = Math.max(window.__raum.groesste, b); if (b > 4096) throw 'zu groß ' + b; } catch (e) { window.__raum.abgelehnt.push(String(e)); throw Object.assign(new Error(e), { code: 'invalid_argument' }); } mine = structuredClone(n); dirty = true; }, leave: async () => { say({ bye: 1 }); clearInterval(t); chan.removeEventListener('message', hear); } };
   };
   window.claude = { use: async n => (n === 'room' ? { join } : null) };
@@ -69,7 +69,8 @@ async function multi(part, fake, extra) {
   const before = await A.evaluate('app.model.invs[app.seats[0].pid].money'); await A.locator('.karte').nth(3).click(); await until(A, m => app.model.invs[app.seats[0].pid].money < m, before, 4000); assert.equal(await H.evaluate(id => app.src.match.player(id).money, pa), await A.evaluate('app.model.invs[app.seats[0].pid].money')); await shot(A, part + '_laden'); say(part, 'Einkauf am Handy');
   await Promise.all(all.map(p => p.click('#ladenFertig'))); await Promise.all(all.map(p => until(p, 'app.model.round===2&&app.phase==="battle"'))); say(part, 'Runde 2 startet auf allen');
   if (fake) { const r = await Promise.all(all.map(p => p.evaluate('window.__raum'))); assert.deepEqual(r.flatMap(x => x.abgelehnt), [], 'Raum lehnt Pakete ab'); say(part, `größte Pakete ${r.map(x => x.groesste).join(', ')} Byte von 4096`); }
-  await H.close(); await until(A, () => document.querySelector('#dialog').open, null, 20000); say(part, 'Gastgeber weg: ' + (await A.textContent('#dialog p')));
+  if (fake) await H.evaluate(() => { window.__raum.absturz = 1; });   // Browser abgestürzt: niemand meldet sich ab
+  await H.close(); await until(A, () => document.querySelector('#dialog').open, null, 30000); say(part, 'Gastgeber weg: ' + (await A.textContent('#dialog p')));
 }
 
 async function solo(part) {

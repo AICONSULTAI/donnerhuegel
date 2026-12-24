@@ -12,7 +12,7 @@ const server = http.createServer((req, res) => {
   let p; try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
   // Damit der QR-Code auch stimmt, wenn der Gastgeber die Seite über localhost geöffnet hat
   if (p === '/adresse') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(lan().map(ip => `http://${ip}:${PORT}/`))); return; }
-  if (p === '/ws/da') { res.writeHead(200, { 'content-type': 'application/json' }).end('{"donnerhuegel":1}'); return; }
+  if (p === '/ws/da') { res.writeHead(200, { 'content-type': 'application/json' }).end('{"donnerhuegel":1,"lan":1}'); return; }
   if (p.endsWith('/')) p += 'index.html';
   const file = path.join(ROOT, p);
   if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
