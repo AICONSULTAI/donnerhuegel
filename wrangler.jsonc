@@ -1,0 +1,9 @@
+{
+  // Veröffentlichen: `npx wrangler deploy`
+  "name": "donnerhuegel",
+  "main": "server/worker.js",
+  "compatibility_date": "2025-01-01",
+  "assets": { "directory": "./docs", "binding": "ASSETS", "run_worker_first": ["/ws/*"] },
+  "durable_objects": { "bindings": [{ "name": "RAUM", "class_name": "Raum" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Raum"] }]
+}

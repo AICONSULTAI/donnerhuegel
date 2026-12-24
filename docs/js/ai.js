@@ -1,0 +1,139 @@
+'use strict';
+/* Computergegner: zielen wie Menschen. Erster Schuss daneben, dann einpendeln. */
+
+class Bot {
+  constructor(level) {
+    this.L = LEVELS[level] || LEVELS[1];
+    this.think = 0.8 + Math.random() * 1.4; this.plan = null; this.target = -1; this.err = 1.3; this.dodge = 0; this.lastWind = 0;
+  }
+
+  update(sim, me, inv, dt, act) {
+    if (!me.alive || !sim.live) return;
+    this._dodge(sim, me, dt);
+    if (me.hp < me.maxHp * 0.45 && inv.flicken > 0 && Math.random() < dt * 0.8) act.use('flicken');
+    if (this.wantShield) { this.wantShield = false; act.use('kuppel'); }
+    if ((this.think -= dt) > 0) { this._turn(me, dt); return; }
+    if (!this.plan) {
+      this.plan = this._plan(sim, me, inv);
+      if (!this.plan) { this.think = 0.5; return; }
+    }
+    this._turn(me, dt);
+    const p = this.plan;
+    if (Math.abs(me.ang - p.ang) < 0.4 && Math.abs(me.pow - p.pow) < 0.6 && me.cool <= 0 && me.frozen <= 0 && !me.air) {
+      me.weapon = p.id;
+      if (act.fire(p.id)) { this.err *= this.L.learn; }
+      this.plan = null; this.think = this.L.react * (0.5 + Math.random());
+    }
+  }
+  _turn(me, dt) {
+    const p = this.plan; if (!p) return;
+    me.ang += clamp(p.ang - me.ang, -72 * dt, 72 * dt);
+    me.pow += clamp(p.pow - me.pow, -60 * dt, 60 * dt);
+  }
+
+  _dodge(sim, me, dt) {
+    if ((this.dodge -= dt) > 0) return;
+    this.dodge = 0.15; me.move = 0;
+    let danger = 0;
+    for (const s of sim.shots) {
+      if (s.o === me.id && s.age < 1) continue;
+      if (s.k === 'flamme') { if (Math.abs(s.x - me.x) < 90 && Math.abs(s.y - me.y) < 80) danger += s.x > me.x ? -1 : 1; continue; }
+      let hx = null, ht = 0;
+      tracePath(s.x, s.y, s.vx, s.vy, sim.wind, 0.05, 2.2, (x, y, t) => { if (y >= sim.terrain.at(clamp(x, 0, sim.W))) { hx = x; ht = t; return true; } return false; });
+      if (hx !== null && ht < 1.9 && Math.abs(hx - me.x) < 115) danger += hx > me.x ? -1 : 1;
+    }
+    if (me.y > sim.water - 26) {  // bloß weg vom Wasser
+      danger += sim.terrain.at(clamp(me.x + 120, 0, sim.W)) < sim.terrain.at(clamp(me.x - 120, 0, sim.W)) ? 2 : -2;
+    }
+    if (danger && Math.random() < this.L.dodge) { me.move = Math.sign(danger); this.dodge = 0.35; }
+  }
+
+  _pickTarget(sim, me) {
+    const foes = sim.towers.filter(t => t.alive && t.id !== me.id);
+    if (!foes.length) return null;
+    const cur = foes.find(t => t.id === this.target);
+    if (cur && Math.random() < 0.72) return cur;
+    const w = foes.map(t => 1 + (me.lastHit === t.id ? 1.6 : 0) + (1 - t.hp / t.maxHp) + 500 / (200 + Math.abs(t.x - me.x)));
+    let r = Math.random() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < foes.length; i++) if ((r -= w[i]) < 0) return foes[i];
+    return foes[0];
+  }
+
+  _plan(sim, me, inv) {
+    const t = this._pickTarget(sim, me); if (!t) return null;
+    if (t.id !== this.target || Math.abs(sim.wind - this.lastWind) > 14) this.err = Math.max(this.err, t.id !== this.target ? 1.1 : 0.7);
+    this.target = t.id; this.lastWind = sim.wind;
+    const has = id => (inv[id] || 0) > 0;
+    // Notausgang: steht im Nassen oder ist fast hin
+    if ((me.y > sim.water - 30 || (me.hp < 30 && Math.random() < 0.3)) && (has('portal') || has('feder'))) {
+      const id = has('portal') ? 'portal' : 'feder';
+      let bx = me.x, by = 1e9;
+      for (let x = 80; x < sim.W - 80; x += 40) {
+        const near = Math.min(...sim.towers.filter(o => o.alive && o !== me).map(o => Math.abs(o.x - x)));
+        const y = sim.terrain.at(x) + (near < 200 ? 200 : 0) + Math.abs(x - me.x) * 0.12;
+        if (y < by) { by = y; bx = x; }
+      }
+      const s = this._solve(sim, me, bx, sim.terrain.at(bx), id === 'feder' ? 0.72 : 1);
+      if (s) return { id, ang: s.ang, pow: s.pow };
+    }
+    if (!me.shield && has('kuppel') && me.hp < me.maxHp * 0.7 && Math.random() < 0.35) this.wantShield = true;
+
+    // direkte Linie für die Lanze?
+    if (has('lanze') && Math.random() < 0.6) {
+      const dy = sim.pivotY(me) - (t.y - 46), ang = (Math.atan2(dy, t.x - me.x) * 180) / Math.PI;
+      return { id: 'lanze', ang: clamp(ang + (Math.random() - 0.5) * this.err * this.L.err * 0.7, -30, 210), pow: 100 };
+    }
+    const pool = ['kugel', 'drilling', 'hopser', 'fass', 'maulwurf', 'brummer', 'frost', 'feuer', 'regen', 'beben', 'nase', 'luftpost', 'strudel', 'sonne'].filter(id => id === 'kugel' || has(id));
+    // teure Sachen erst, wenn man sich eingeschossen hat
+    const good = this.err < 0.7;
+    const id = good && pool.length > 1 && Math.random() < 0.85 ? pick(pool.slice(1)) : pool.length > 1 && Math.random() < 0.3 ? pick(pool.slice(1, 5)) : 'kugel';
+    let tx = t.x + t.vx * 0.5; if (t.walking) tx += t.move * 90;
+    const s = this._solve(sim, me, tx, t.y - 30, 1) || { ang: t.x > me.x ? 60 : 120, pow: 60 };
+    const e = this.err;
+    return {
+      id,
+      ang: clamp(s.ang + (Math.random() * 2 - 1) * this.L.err * e, -30, 210),
+      pow: clamp(s.pow + (Math.random() * 2 - 1) * this.L.perr * e, 14, 100),
+    };
+  }
+
+  /* Winkel durchprobieren, je Winkel die Kraft einschachteln */
+  _solve(sim, me, tx, ty, vk) {
+    const right = tx > me.x; let best = null, bs = 1e9;
+    for (const base of [38, 47, 55, 63, 71, 79]) {
+      const ang = right ? base : 180 - base, a = rad(ang), cx = Math.cos(a), cy = -Math.sin(a);
+      const [mx, my] = sim.muzzle(me, ang);
+      let lo = 12, hi = 100, miss = 1e9, pow = 60, time = 0;
+      for (let k = 0; k < 9; k++) {
+        pow = (lo + hi) / 2; const v = ((VMAX * pow) / 100) * vk;
+        let ex = mx, et = 0, near = 1e9;
+        tracePath(mx, my, cx * v, cy * v, sim.wind, 0.04, 8, (x, y, tt) => {
+          ex = x; et = tt;
+          const d = Math.hypot(x - tx, y - ty); if (d < near) near = d;
+          if (x < 0 || x > sim.W) return y > ty;
+          return y >= sim.terrain.at(x);
+        });
+        miss = near; time = et;
+        if (near < 14) break;
+        if ((ex < tx) === right) lo = pow; else hi = pow;
+      }
+      const score = miss * 3 + time * 14;
+      if (score < bs) { bs = score; best = { ang, pow, miss }; }
+    }
+    return best;
+  }
+
+  /* Einkaufstour */
+  static shop(p, buy) {
+    const like = { beine: 5, schirm: 1, rohr: 0.2, mauer: 3, lader: 3, kuppel: 2.5, flicken: 2.5, feder: 1, portal: 1.2, wall: 0.3 };
+    let guard = 14;
+    while (guard-- > 0) {
+      const can = ITEM_IDS.filter(id => { const it = ITEMS[id]; return it.price > 0 && it.price <= p.money && !(it.runde && p.equip[id]) && (p.inv[id] || 0) < 5; });
+      if (!can.length || (p.money < 300 && Math.random() < 0.5)) break;
+      const w = can.map(id => like[id] ?? 1.5 + ITEMS[id].price / 500);
+      let r = Math.random() * w.reduce((a, b) => a + b, 0), c = can[0];
+      for (let i = 0; i < can.length; i++) if ((r -= w[i]) < 0) { c = can[i]; break; }
+      buy(c);
+    }
+  }
+}

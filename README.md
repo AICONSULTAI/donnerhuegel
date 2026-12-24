@@ -1,0 +1,72 @@
+# Donnerhügel
+
+2D-Artillerie in Echtzeit: Türme mit Gesichtern beschießen sich über zerstörbare Hügel hinweg, rüsten zwischen den Runden auf und laufen auf Stahlbeinen davon, wenn es eng wird. Eine Verbeugung vor „Cannonhill" von Dirk Plate, komplett neu gebaut, ohne Teile des Originals.
+
+- allein gegen 1 bis 5 Computertürme in drei Stärken
+- bis zu 6 Leute auf Handys und Laptops, bunt gemischt, über Raumcode oder QR-Code
+- zu zweit an einer Tastatur
+- 25 Dinge im Zeughaus, davon vier, mit denen man die Stellung wechselt: Wanderbeine, Sprungfeder, Portalkugel, Erdwall
+- 6 Landschaften, Gelände, Grafik, Musik und Geräusche entstehen im Browser
+
+## Als GitHub-Seite veröffentlichen
+
+Es gibt nichts zu bauen. Settings → Pages → „Deploy from a branch" → Branch `main`, Ordner `/docs` → Save. Nach ein bis zwei Minuten steht das Spiel unter `https://<konto>.github.io/donnerhuegel/`.
+
+Mit einem kostenlosen GitHub-Konto geht das nur bei einem öffentlichen Repository, bei privaten braucht es GitHub Pro. Die Seite selbst ist in beiden Fällen für alle erreichbar.
+
+Dort verbinden sich die Geräte direkt miteinander (WebRTC über [PeerJS](https://peerjs.com)). Zum Finden nutzt PeerJS seinen öffentlichen Vermittlungsserver und einen STUN-Server von Google; beide sehen dabei die IP-Adressen der Mitspieler. In manchen Firmen- und Mobilfunknetzen kommt keine Direktverbindung zustande. Dann hilft einer der beiden nächsten Wege.
+
+## Im eigenen WLAN
+
+```bash
+node server/local.mjs
+```
+
+Braucht nur Node ab Version 18. Der Server zeigt die Adresse für die Handys an; der QR-Code im Raum stimmt auch dann, wenn der Laptop die Seite über `localhost` geöffnet hat.
+
+## Auf Cloudflare
+
+```bash
+npx wrangler deploy
+```
+
+Liefert die Seite aus und leitet die Räume über ein Durable Object weiter. Funktioniert auch dort, wo keine Direktverbindung möglich ist.
+
+## Steuerung
+
+| | Handy | Tastatur | Zu zweit: links | Zu zweit: rechts |
+|---|---|---|---|---|
+| Zielen | irgendwo ziehen | Pfeile (Umschalt = fein) oder Maus ziehen | A D, W S | Pfeile |
+| Feuer | roter Knopf | Leertaste | Leertaste | Enter |
+| Waffe | antippen | Q E, 1–9 | Q E | O P |
+| Laufen | ◀ ▶ | A D | Y X | , . |
+| Kuppel / Flickzeug | antippen | F / R | C / V | K / L |
+
+## Aufbau
+
+| Datei in `docs/js` | Aufgabe |
+|---|---|
+| `terrain.js`, `sim.js` | Gelände und Schlacht, läuft nur beim Gastgeber |
+| `items.js` | alle Waffen mit Preisen, Schaden und Texten |
+| `ai.js`, `match.js` | Computergegner, Runden, Geld, Laden |
+| `net.js` | Mehrspieler: Direktverbindung, WebSocket oder Claude-Raum |
+| `view.js`, `art.js`, `biomes.js`, `audio.js` | Bild und Ton |
+| `ui.js`, `main.js` | Bedienung und Ablauf |
+
+Der Gastgeber rechnet, alle anderen bekommen Ereignisse und Schnappschüsse. Schließt der Gastgeber die Seite, endet die Partie. Fällt jemand anderes aus, übernimmt der Computer den Turm, bis die Person zurück ist.
+
+## Tests
+
+```bash
+npm test
+```
+
+```bash
+npm run test:browser
+```
+
+Der Browsertest braucht Playwright und spielt mit einem Laptop und zwei Handys über alle Verbindungswege.
+
+## Fremde Bestandteile
+
+PeerJS (MIT, `docs/js/extern/`), Schriften Shrikhand und Alegreya Sans (SIL Open Font License, eingebettet in `docs/css/fonts.css`).

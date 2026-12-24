@@ -1,0 +1,252 @@
+'use strict';
+/* Oberfläche: alles, was HTML ist. Kennt keine Spielregeln, liest nur Model und Zustand
+   und ruft App-Funktionen auf. Fremde Texte kommen nur über textContent hinein. */
+
+const $ = s => document.querySelector(s);
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [a, b] of Object.entries(v)) e.style.setProperty(a, b);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+  return e;
+}
+const taler = n => n.toLocaleString('de-DE');
+const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
+
+const RIM = {   // Belegung der Tasten; je Platz
+  solo: { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], fire: ['Space', 'Enter'], prev: ['KeyQ'], next: ['KeyE'], walkL: ['KeyA'], walkR: ['KeyD'], kuppel: ['KeyF'], flicken: ['KeyR'] },
+  duoA: { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], fire: ['Space'], prev: ['KeyQ'], next: ['KeyE'], walkL: ['KeyZ'], walkR: ['KeyX'], kuppel: ['KeyC'], flicken: ['KeyV'] },
+  duoB: { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], fire: ['Enter', 'NumpadEnter'], prev: ['KeyO'], next: ['KeyP'], walkL: ['Comma'], walkR: ['Period'], kuppel: ['KeyK'], flicken: ['KeyL'] },
+};
+
+class UI {
+  constructor(app) {
+    this.app = app; this.screen = ''; this.tipStep = Store.get('tipps', 0); this.shopSeat = 0; this.bought = {}; this.cards = new Map(); this.count = 0; this.floodT = 0;
+    this._logo(); this._wire();
+  }
+  get model() { return this.app.model; }
+
+  /* ---------------------------------------------------------- Titel --- */
+  _logo() {
+    const word = 'Donnerhügel', n = word.length;
+    $('#logo').append(...[...word].map((ch, i) => { const u = (i / (n - 1)) * 2 - 1; return el('span', { 'aria-hidden': 'true', style: { '--i': i, '--y': `${(u * u * 0.26 - 0.02).toFixed(3)}em`, '--r': `${(u * 9).toFixed(1)}deg` } }, ch); }));
+  }
+  _wire() {
+    const app = this.app, on = (s, f) => $(s).addEventListener('click', () => { app.audio.play('click'); f(); });
+    on('#btnSolo', () => app.startSolo()); on('#btnDuo', () => app.startDuo()); on('#btnRaum', () => app.openRoom()); on('#btnWeiter', () => app.resume());
+    on('#btnOptionen', () => this.options()); on('#btnHilfe', () => this.help()); on('#btnProfil', () => this.profile());
+    on('#lobbyZu', () => app.home()); on('#lobbyStart', () => app.startRoom()); on('#btnNochmal', () => app.again()); on('#btnEnde', () => app.home()); on('#btnMenu', () => this.menu());
+    on('#ladenFertig', () => this.shopDone());
+    $('#beitreten').addEventListener('submit', e => { e.preventDefault(); $('#code').blur(); app.join($('#code').value); });
+    $('#code').addEventListener('input', e => { const c = cleanCode(e.target.value); if (c !== e.target.value) e.target.value = c; });
+    for (const b of document.querySelectorAll('.tonBtn')) b.addEventListener('click', () => { const k = b.dataset.ton; if (k === 'sfx') app.audio.setSfx(!app.audio.sfx); else app.audio.setMusic(!app.audio.music); app.audio.play('click'); this.tonLabels(); });
+    on('#btnRuf', () => { $('#rufe').hidden = !$('#rufe').hidden; });
+    $('#rufe').append(...EMOTES.map((t, i) => el('button', { onclick: () => { $('#rufe').hidden = true; app.say(i); } }, t)));
+    $('#drehen button').addEventListener('click', () => { Store.set('drehen', 1); $('#drehen').hidden = true; });
+
+    const fire = $('#feuer'), up = () => { fire.classList.remove('an'); if (app.seats[0]) app.seats[0].held = false; };
+    fire.addEventListener('pointerdown', e => { e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add('an'); app.press(app.seats[0]); });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) fire.addEventListener(n, up);
+    for (const b of document.querySelectorAll('#beine button')) {
+      const stop = () => { b.classList.remove('an'); if (app.seats[0]) app.seats[0].walk = 0; };
+      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('an'); if (app.seats[0]) app.seats[0].walk = +b.dataset.geh; });
+      for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, stop);
+    }
+    // nach Mausklicks soll die Leertaste schießen und nicht den letzten Knopf drücken
+    $('#hud').addEventListener('click', () => document.activeElement?.blur?.());
+    $('#dialog').addEventListener('close', () => { const f = this.onClose; this.onClose = null; f && f(); });
+    $('#dialog').addEventListener('click', e => { if (e.target === $('#dialog')) $('#dialog').close(); });
+    this.tonLabels();
+  }
+  tonLabels() { const a = this.app.audio; for (const b of document.querySelectorAll('.tonBtn')) { const k = b.dataset.ton, on = k === 'sfx' ? a.sfx : a.music; b.textContent = `${k === 'sfx' ? 'Ton' : 'Musik'} ${on ? 'an' : 'aus'}`; b.setAttribute('aria-pressed', on); } }
+
+  show(name) {
+    this.screen = name; for (const s of ['titel', 'lobby', 'laden', 'finale']) $('#' + s).hidden = s !== name; $('#hud').hidden = name !== 'hud';
+    if (name !== 'hud') { this.say(''); $('#rufe').hidden = true; }
+    if (name === 'titel') this.title();
+  }
+  title() {
+    const me = this.app.me, s = Store.get('save', null), b = $('#btnWeiter');
+    $('#btnProfil').replaceChildren(Art.portrait(me.design, me.color, 44), el('span', {}, me.name)); $('#btnProfil').setAttribute('aria-label', `Dein Turm: ${me.name}. Ändern`);
+    b.hidden = !s; if (s) b.textContent = `Weiterspielen: Runde ${s.round + 1} von ${s.cfg.rounds}`;
+  }
+
+  /* -------------------------------------------------------- Dialoge --- */
+  dialog(kids, onClose) { const d = $('#dialog'); if (d.open) d.close(); d.replaceChildren(...kids); d.scrollTop = 0; d.showModal(); this.onClose = onClose || null; return d; }
+  close() { const d = $('#dialog'); if (d.open) d.close(); }
+  get blocked() { return $('#dialog').open; }
+  choice(label, opts, get, set) {
+    const row = el('div', { class: 'wahl', role: 'group', 'aria-label': label }), paint = () => [...row.children].forEach((b, i) => b.setAttribute('aria-pressed', opts[i][0] === get()));
+    row.append(...opts.map(([v, t]) => el('button', { type: 'button', onclick: () => { this.app.audio.play('click'); set(v); paint(); } }, t))); paint();
+    return el('div', { class: 'feld' }, el('label', {}, label), row);
+  }
+  fields(o, set, multi) {
+    return [
+      this.choice(multi ? 'Computergegner dazu' : 'Gegner', (multi ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5]).map(n => [n, String(n)]), () => o.cpu, v => set('cpu', v)),
+      this.choice('Können der Computer', LEVELS.map((l, i) => [i, l.n]), () => o.level, v => set('level', v)),
+      this.choice('Runden', [3, 5, 8, 12].map(n => [n, String(n)]), () => o.rounds, v => set('rounds', v)),
+      this.choice('Landschaft', [['zufall', 'Wechselnd'], ...BIOME_IDS.map(b => [b, BIOMES[b].n])], () => o.biome, v => set('biome', v)),
+    ];
+  }
+  options() {
+    const o = this.app.opts; this.dialog([el('h2', {}, 'Partie einstellen'), ...this.fields(o, (k, v) => { o[k] = v; Store.set('opts', o); }),
+      el('div', { class: 'reihe' }, el('button', { class: 'btn rot', onclick: () => { this.close(); this.app.startSolo(); } }, 'Losballern'), el('button', { class: 'btn', onclick: () => this.close() }, 'Fertig'))]);
+  }
+  profile(taken = []) {
+    const me = this.app.me, box = el('div', { class: 'turm' }), name = el('input', { class: 'eingabe', id: 'pname', maxlength: 14, value: me.name, autocomplete: 'off', spellcheck: 'false' });
+    const turn = d => { me.design = (me.design + d + DESIGNS.length) % DESIGNS.length; paint(); };
+    const cols = el('div', { class: 'wahl farben', role: 'group', 'aria-label': 'Farbe' }, COLORS.map((c, i) => el('button', { type: 'button', style: { '--c': c.c }, 'aria-label': c.n, disabled: taken.includes(i) && i !== me.color, onclick: () => { me.color = i; paint(); } })));
+    const paint = () => { box.replaceChildren(el('button', { type: 'button', 'aria-label': 'Anderer Turm', onclick: () => turn(-1) }, '◀'), Art.portrait(me.design, me.color, 128), el('button', { type: 'button', 'aria-label': 'Nächster Turm', onclick: () => turn(1) }, '▶'), el('small', {}, DESIGNS[me.design])); [...cols.children].forEach((b, i) => b.setAttribute('aria-pressed', i === me.color)); };
+    paint(); name.addEventListener('keydown', e => { if (e.key === 'Enter') this.close(); });
+    this.dialog([el('h2', {}, 'Dein Turm'), el('div', { class: 'profil' }, box, el('div', {}, el('div', { class: 'feld' }, el('label', { for: 'pname' }, 'Name'), name), el('div', { class: 'feld' }, el('label', {}, 'Farbe'), cols))),
+      el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Fertig'))], () => { me.name = name.value.trim().slice(0, 14) || me.name; this.app.saveMe(); if (this.screen === 'titel') this.title(); });
+  }
+  help(back) {
+    const li = (id, t) => el('li', {}, Art.icon(id, 44), el('span', {}, t)), key = (t, ...k) => el('div', {}, el('span', {}, t), el('span', {}, k.flatMap((x, i) => [i ? ' ' : '', el('kbd', {}, x)])));
+    this.dialog([el('h2', {}, 'So geht’s'), el('ul', { class: 'hilfe' },
+      li('kugel', 'Alle schießen gleichzeitig. Zieh irgendwo auf dem Bild: Die Richtung stellt den Winkel ein, die Länge die Kraft.'),
+      li('beine', 'Mit Wanderbeinen läuft dein Turm eine Runde lang. Solange Dampf im Kessel ist, weichst du Kugeln einfach aus.'),
+      li('feder', 'Sprungfeder und Portalkugel sind Geschosse, die dich selbst versetzen. Wer auf jemandem landet, plättet ihn.'),
+      li('kuppel', 'Schutzkuppel und Flickzeug wirken sofort, wenn du sie antippst.'),
+      li('maulwurf', 'Wo gegraben wird, rutscht der Hügel nach. Wer ins Wasser fällt, ist raus. Dauert es zu lange, steigt die Flut.'),
+      li('brummer', 'Treffer bringen Taler. Zwischen den Runden rüstest du im Zeughaus auf. Abschuss: 1 Stern, Rundensieg: 3 Sterne.')),
+    TOUCH ? null : el('div', { class: 'tasten' }, key('Zielen', '←', '→'), key('Kraft', '↑', '↓'), key('Fein', 'Umschalt'), key('Feuer', 'Leertaste'), key('Waffe', 'Q', 'E'), key('Laufen', 'A', 'D'), key('Schutzkuppel', 'F'), key('Flickzeug', 'R')),
+    el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Alles klar'))].filter(Boolean), back);
+  }
+  menu() {
+    const app = this.app; app.pause(true); const again = () => { this.close(); setTimeout(() => this.menu(), 0); };
+    const full = document.fullscreenEnabled ? el('button', { class: 'btn', onclick: () => { app.fullscreen(); this.close(); } }, document.fullscreenElement ? 'Vollbild verlassen' : 'Vollbild') : null;
+    this.dialog([el('h2', {}, app.multi ? 'Menü' : 'Pause'), app.multi ? el('p', {}, 'Die anderen spielen weiter.') : null, el('div', { class: 'reihe' },
+      el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Weiterspielen'),
+      el('button', { class: 'btn', onclick: () => { app.audio.setSfx(!app.audio.sfx); this.tonLabels(); again(); } }, `Ton ${app.audio.sfx ? 'aus' : 'an'}schalten`),
+      el('button', { class: 'btn', onclick: () => { app.audio.setMusic(!app.audio.music); this.tonLabels(); again(); } }, `Musik ${app.audio.music ? 'aus' : 'an'}schalten`),
+      full, el('button', { class: 'btn', onclick: () => { this.onClose = null; this.help(() => app.pause(false)); } }, 'So geht’s'),
+      el('button', { class: 'btn rot', onclick: () => { this.close(); app.home(); } }, 'Spiel verlassen'))].filter(Boolean), () => app.pause(false));
+  }
+  stop(text) { this.dialog([el('h2', {}, 'Verbindung zu Ende'), el('p', {}, text), el('div', { class: 'reihe' }, el('button', { class: 'btn rot', onclick: () => this.close() }, 'Zum Anfang'))]); }
+  toast(t, ms = 3600) { const m = $('#meldung'); m.textContent = t; m.classList.add('da'); clearTimeout(this.toastT); this.toastT = setTimeout(() => m.classList.remove('da'), ms); }
+
+  /* ---------------------------------------------------------- Lobby --- */
+  lobby() {
+    const app = this.app, m = this.model, host = app.isHost; if (this.screen !== 'lobby') { this.show('lobby'); this.lobbyFor = null; }
+    const key = app.code + host + app.shareUrl;
+    if (this.lobbyFor !== key) {
+      this.lobbyFor = key; $('#codeGross').textContent = app.code; $('#lobbyTitel').textContent = host ? 'Dein Raum' : 'Raum ' + app.code;
+      const qr = app.shareUrl && QR.canvas(app.shareUrl, 150); $('#qr').replaceChildren(...(qr ? [qr] : []));
+      $('#codeHilfe').textContent = app.shareHint; document.querySelector('claude-share').hidden = !inArtifact();
+      const w = $('#lobbyWahl'); w.replaceChildren();
+      if (host) { w.append(...this.fields(app.opts.raum, (k, v) => app.setRoom(k, v), true), this.choice('Dieses Gerät', [[false, 'spielt mit'], [true, 'zeigt nur das Bild']], () => app.watch, v => app.setWatch(v))); }
+      else w.append(el('div', { class: 'feld' }, el('label', {}, 'Deine Steuerung'), TOUCH ? 'Zum Zielen irgendwo ziehen, mit dem roten Knopf feuern.' : 'Zum Zielen ziehen oder Pfeiltasten benutzen. Leertaste feuert, Q und E wechseln die Waffe, A und D laufen.'), el('button', { class: 'btn', onclick: () => this.help() }, 'So geht’s'));
+      $('#lobbyStart').hidden = !host;
+    }
+    const mine = app.uids, rows = m.players.map(p => {
+      const me = mine.includes(p.uid); return el('li', {}, Art.portrait(p.design, p.color, 42), el('span', {}, p.name), me ? el('button', { class: 'btn klein', style: { 'margin-left': 'auto' }, onclick: () => this.profile(m.players.filter(q => q.uid !== p.uid && q.ai < 0).map(q => q.color)) }, 'Ändern') : el('small', {}, p.ai >= 0 ? `Computer, ${LEVELS[p.ai].n}` : 'ist da'));
+    });
+    $('#spieler').replaceChildren(...rows, ...(m.players.length < 6 && host ? [el('li', { class: 'frei' }, 'Hier ist noch Platz')] : []));
+    const humans = m.players.filter(p => p.ai < 0).length; $('#lobbyStart').disabled = m.players.length < 2;
+    $('#lobbyHinweis').textContent = host ? (m.players.length < 2 ? 'Es fehlt noch ein Gegner.' : humans < 2 ? 'Du kannst auch schon gegen die Computer anfangen. Wer später kommt, steigt ein.' : `${humans} Leute sind dabei.`) : app.src?.net?.host ? (m.players.length ? 'Gleich geht’s los. Der Gastgeber startet.' : 'Verbunden.') : 'Suche den Raum …';
+  }
+
+  /* ------------------------------------------------------- Gefecht --- */
+  battle() { if (this.screen !== 'hud') this.show('hud'); this.count = 0; this.floodT = 0; this.duo = this.app.seats.length > 1; $('#uhr').classList.remove('flut'); $('#uhr').textContent = ''; $('#duo').hidden = !this.duo; $('#ansage').classList.remove('klein'); this.chips(); this.arms(); this.resize(); }
+  resize() { const v = this.app.view, own = this.screen === 'hud' && this.app.seats.length; v.inset = this.screen === 'titel' ? (v.portrait ? innerHeight * 0.62 : innerHeight < 560 ? 120 : 110) : !own ? 0 : v.portrait ? 330 : innerHeight < 560 ? 58 : 82; $('#drehen').hidden = !(this.screen === 'hud' && v.portrait && innerWidth < 700 && !Store.get('drehen', 0)); }
+  chips() {
+    const m = this.model, dead = this.app.dead; $('#chips').replaceChildren(...m.players.map(p => el('div', { class: `chip${dead.has(p.id) ? ' tot' : ''}${this.app.uids.includes(p.uid) ? ' ich' : ''}`, style: { '--c': COLORS[p.color].c } }, el('i'), el('span', {}, p.name + (p.conn ? '' : ' (weg)')), p.stars ? el('b', {}, '★ ' + p.stars) : null)));
+  }
+  /* Waffenleiste neu aufbauen (nur wenn sich der Vorrat ändert) */
+  arms() {
+    const app = this.app, s = app.seats[0], inv = s && this.model.invs[s.pid]; $('#lade').hidden = $('#sofort').hidden = !s || this.duo; if (!s || !inv) return;
+    if (this.duo) { this.duoBoard(); return; }
+    const box = $('#waffen'); box.replaceChildren(...app.arms(s).map(id => el('button', { class: 'waffe', role: 'option', 'aria-selected': id === s.weapon, 'data-id': id, title: ITEMS[id].n, 'aria-label': `${ITEMS[id].n}${id === 'kugel' ? '' : ', ' + inv.inv[id] + ' übrig'}`, onclick: () => app.choose(s, id) }, Art.icon(id, 40), id === 'kugel' ? null : el('b', {}, String(inv.inv[id])))));
+    $('#sofort').replaceChildren(...['kuppel', 'flicken'].filter(id => inv.inv[id] > 0).map(id => el('button', { class: 'jetzt', title: ITEMS[id].n, 'aria-label': `${ITEMS[id].n} einsetzen, ${inv.inv[id]} übrig`, onclick: () => app.use(s, id) }, Art.icon(id, 38), el('b', {}, String(inv.inv[id])))));
+    this.pickArm(s);
+  }
+  pickArm(s) {
+    if (this.duo) { this.duoBoard(); return; }
+    $('#waffenName').textContent = ITEMS[s.weapon].n; for (const b of $('#waffen').children) { const on = b.dataset.id === s.weapon; b.setAttribute('aria-selected', on); if (on) { const box = $('#waffen'); box.scrollTo({ left: b.offsetLeft - box.offsetLeft - box.clientWidth / 2 + 27, behavior: this.app.view.reduced ? 'auto' : 'smooth' }); } }
+  }
+  duoBoard() {
+    const keys = [['A D zielen, W S Kraft, Leertaste Feuer', 'Q E Waffe, Y X laufen, C Kuppel, V Flicken'], ['← → zielen, ↑ ↓ Kraft, Enter Feuer', 'O P Waffe, , . laufen, K Kuppel, L Flicken']];
+    [...$('#duo').children].forEach((box, i) => { const s = this.app.seats[i], inv = s && this.model.invs[s.pid], p = s && this.model.player(s.pid); if (!p || !inv) return; box.style.setProperty('--c', COLORS[p.color].c); box.replaceChildren(Art.icon(s.weapon, 44), el('b', {}, `${ITEMS[s.weapon].n}${s.weapon === 'kugel' ? '' : ` ×${inv.inv[s.weapon]}`}`), el('small', {}, keys[i][0], el('br'), keys[i][1])); });
+  }
+  shout(big, small, short) { const a = $('#ansage'); a.classList.toggle('klein', !!short); a.replaceChildren(...(big ? [el('span', {}, big)] : []), ...(small ? [el('small', {}, small)] : [])); clearTimeout(this.shoutT); }
+  say(big, small, ms, short) { this.shout(big, small, short); if (ms) this.shoutT = setTimeout(() => this.shout(''), ms); }
+
+  /* einmal je Bild */
+  frame(S) {
+    if (this.screen !== 'hud' || !S) return; const app = this.app, m = this.model, now = performance.now();
+    // Einzählen
+    if (!m.live && m.phaseEnd && !m.last && app.phase === 'battle') { const n = clamp(Math.ceil((m.phaseEnd - now) / 1000 - 0.4), 1, 3); if (n !== this.count) { this.count = n; this.shout(String(n), `Runde ${m.round} von ${m.cfg.rounds}: ${app.view.B.n}`); app.audio.play('count'); } }
+    const w = Math.round(S.wind); if (w !== this.windV) { this.windV = w; $('#wind').style.setProperty('--w', clamp(w * 0.85, -50, 50)); $('#wind b').textContent = Math.abs(w) < 3 ? 'still' : w < 0 ? `← ${-w}` : `${w} →`; $('#wind').setAttribute('aria-label', `Wind ${Math.abs(w)} nach ${w < 0 ? 'links' : 'rechts'}`); }
+    if (this.floodT && m.live) { const s = Math.ceil((this.floodT - now) / 1000), t = s > 0 && s <= 20 ? `Flut in ${s}` : ''; if (t !== this.clockV && s > 0) { this.clockV = t; $('#uhr').textContent = t; } }
+    const s = app.seats[0], t = s && S.towers.find(q => q.id === s.pid), on = !!(t && t.alive && m.live); $('#feuer').hidden = !t || !t.alive || this.duo; $('#lade').hidden = $('#sofort').hidden = !t || !t.alive || this.duo; $('#beine').hidden = !(t && t.alive && t.legs) || this.duo;
+    if (t && !this.duo) { const o = t.cool > 0 ? Math.round((t.cool / t.coolMax) * 100) : 0; if (o !== this.ringV) { this.ringV = o; $('#ring').style.setProperty('--o', o); $('#feuer').classList.toggle('laedt', o > 0 || !on); } else if (!on !== $('#feuer').classList.contains('laedt') && !o) $('#feuer').classList.toggle('laedt', !on); if (t.legs) { $('#dampf i').style.width = t.steam + '%'; $('#dampf').classList.toggle('leer', t.steam < 18); } }
+    this.tips(t, on, S);
+  }
+  tips(t, on) {
+    const app = this.app, s = app.seats[0]; let text = '';
+    if (app.src?.net?.hostPause) text = 'Der Gastgeber hat das Spiel gerade nicht offen.';
+    else if (app.src?.net?.lagging?.()) text = 'Warte auf die Verbindung …';
+    else if (!s && app.multi && !app.watch) text = 'Du schaust zu und steigst in der nächsten Runde ein.';
+    else if (s && app.seats.every(q => app.dead.has(q.pid)) && !this.model.last) text = app.multi ? 'Dein Turm ist Schutt. Schau, wer übrig bleibt.' : 'Dein Turm ist Schutt. Tippe zum Vorspulen.';
+    else if (on && !this.duo) {
+      if (this.tipStep === 0) { text = TOUCH ? 'Zieh irgendwo auf dem Bild, um zu zielen.' : 'Zieh mit der Maus oder nimm die Pfeiltasten, um zu zielen.'; if (s.aimed) this.tipStep = 1; }
+      else if (this.tipStep === 1) { text = TOUCH ? 'Und jetzt der rote Knopf.' : 'Und jetzt Feuer: roter Knopf oder Leertaste.'; if (s.shots) this.tipStep = 2; }
+      else if (this.tipStep === 2 && t.legs) { text = TOUCH ? 'Dein Turm hat Beine! Lauf mit den Pfeilen unten links.' : 'Dein Turm hat Beine! Lauf mit A und D.'; if (t.walking) { this.tipStep = 3; Store.set('tipps', 3); } }
+    }
+    if (text !== this.tipV) { this.tipV = text; if (text) $('#tipp').textContent = text; $('#tipp').classList.toggle('da', !!text); }
+  }
+
+  /* ------------------------------------------------------ Zeughaus --- */
+  shop() {
+    this.show('laden'); this.resize(); this.shopSeat = 0; this.bought = {}; this.waiting = false; const m = this.model;
+    $('#ladenTitel').replaceChildren('Zeughaus'); this.cards.clear(); const box = $('#regal');
+    box.replaceChildren(...SHOP_GROUPS.flatMap(([g, n, t]) => [el('h3', {}, n, el('small', {}, t)), el('div', { class: 'karten' }, ITEM_IDS.filter(id => ITEMS[id].g === g && ITEMS[id].price).map(id => {
+      const it = ITEMS[id], hab = el('span', { class: 'hab', hidden: true }), back = el('button', { class: 'zurueck', hidden: true, onclick: () => this.giveBack(id) }, 'Zurück');
+      const card = el('button', { class: 'karte', onclick: () => this.buy(id) }, Art.icon(id, 50), el('b', {}, it.n), el('p', {}, it.txt), el('span', { class: 'preis' }, `${taler(it.price)} Taler${it.pack > 1 ? ` für ${it.pack}` : ''}`), hab);
+      this.cards.set(id, { card, hab, back }); return el('div', { class: 'huelle' }, card, back);
+    }))]));
+    box.scrollTop = 0; this.stand(); this.shopPaint(); void m;
+  }
+  seat() { return this.app.seats[this.shopSeat]; }
+  buy(id) {
+    const s = this.seat(), v = s && this.model.invs[s.pid]; if (!v) return; const it = ITEMS[id];
+    if (it.runde && v.equip[id]) { this.giveBack(id); return; }
+    if (v.money < it.price) { this.app.audio.play('no'); this.toast(`Dafür fehlen dir ${taler(it.price - v.money)} Taler.`, 1800); return; }
+    this.bought[id] = (this.bought[id] || 0) + 1; this.app.audio.play('buy'); this.app.src.cmd(s.pid, 'buy', id);
+  }
+  giveBack(id) { const s = this.seat(); if (!s || !(this.bought[id] > 0)) return; this.bought[id]--; this.app.audio.play('click'); this.app.src.cmd(s.pid, 'back', id); }
+  shopPaint() {
+    const s = this.seat(), v = s && this.model.invs[s.pid], m = this.model, g = $('#geld'); $('#ladenFertig').hidden = !s;
+    if (!v) { g.textContent = ''; for (const { card } of this.cards.values()) card.classList.add('knapp'); return; }
+    g.textContent = `${taler(v.money)} Taler`;
+    for (const [id, { card, hab, back }] of this.cards) { const it = ITEMS[id], n = it.runde ? 0 : v.inv[id] || 0, an = it.runde && v.equip[id]; card.classList.toggle('knapp', v.money < it.price && !an); card.classList.toggle('gekauft', !!an || this.bought[id] > 0); hab.hidden = !(n || an); hab.textContent = an ? 'an' : n; back.hidden = !(this.bought[id] > 0); }
+    const p = m.player(s.pid), last = this.shopSeat === this.app.seats.length - 1; $('#ladenTitel').textContent = this.app.seats.length > 1 && p ? `${p.name} kauft ein` : 'Zeughaus';
+    const wait = m.players.filter(q => q.ai < 0 && q.conn && !q.ready); this.waiting = !!(p && p.ready && this.app.multi && wait.length);
+    $('#ladenFertig').textContent = this.waiting ? 'Doch noch etwas' : last ? `Auf in Runde ${m.round + 1}` : 'Weiter';
+  }
+  shopDone() {
+    const app = this.app; if (this.waiting) { app.src.cmd(this.seat().pid, 'ready', 0); return; }
+    if (this.shopSeat < app.seats.length - 1) { this.shopSeat++; this.bought = {}; $('#regal').scrollTop = 0; this.shopPaint(); return; }
+    for (const s of app.seats) app.src.cmd(s.pid, 'ready', 1);
+  }
+  stand() {
+    const m = this.model, last = m.lastRows || {}; $('#stand').replaceChildren(el('h3', {}, `Nach Runde ${m.round} von ${m.cfg.rounds}`), ...[...m.players].sort((a, b) => b.stars - a.stars || b.dmg - a.dmg).map(p => {
+      const r = last[p.id]; return el('div', { class: `rang${this.app.uids.includes(p.uid) ? ' ich' : ''}` }, Art.portrait(p.design, p.color, 38), el('span', {}, p.name), el('b', {}, '★ ' + p.stars), el('small', {}, this.app.multi && p.ai < 0 ? (p.conn ? (p.ready ? 'ist bereit' : 'kauft noch ein') : 'ist weg') : r ? `${r[1]} Schaden${r[2] ? `, ${r[2]} ${r[2] > 1 ? 'Abschüsse' : 'Abschuss'}` : ''}` : ''));
+    }));
+  }
+  shopFrame() { const e = this.model.phaseEnd, n = e ? Math.max(0, Math.ceil((e - performance.now()) / 1000)) : ''; if (n !== this.shopN) { this.shopN = n; $('#ladenZeit').textContent = n === '' ? '' : `0:${String(n).padStart(2, '0')}`; if (n && n <= 5) this.app.audio.play('count'); } }
+
+  /* -------------------------------------------------------- Finale --- */
+  final() {
+    this.show('finale'); this.resize(); const m = this.model, app = this.app, rows = m.final || [], first = m.player(rows[0]?.[0]), mine = first && app.uids.includes(first.uid) && app.uids.length === 1;
+    $('#finaleTitel').textContent = !first ? '' : mine ? 'Der Hügel gehört dir!' : `Der Hügel gehört ${first.name}!`; app.audio.play(mine || !app.seats.length || app.uids.length > 1 ? 'win' : 'lose');
+    const hMax = clamp(innerHeight * 0.36, 104, 250), order = rows.map((r, i) => ({ r, i, p: m.player(r[0]) })).filter(o => o.p), show = order.length > 2 ? [order[1], order[0], ...order.slice(2)] : order, size = clamp(innerHeight * 0.24, 66, 170);
+    $('#podest').replaceChildren(...show.map(({ r, i, p }) => el('div', { class: 'stufe' }, Art.portrait(p.design, p.color, i ? size * 0.8 : size, i > 2 ? 2 : i ? 1 : 0), el('span', {}, p.name), el('div', { style: { '--h': Math.round(hMax * [1, 0.76, 0.6, 0.48, 0.42, 0.38][i]) } }, el('b', {}, `${i + 1}.`), `★ ${r[1]}`, el('br'), el('small', {}, `${taler(r[4])} Schaden`)))));
+    $('#btnNochmal').hidden = !app.isHost; $('#btnNochmal').textContent = app.multi ? 'Zurück in den Raum' : 'Revanche';
+  }
+}

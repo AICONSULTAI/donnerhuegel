@@ -1,0 +1,95 @@
+/* Spielt echte Partien in echten Browsern. Braucht Playwright (nicht Teil des Spiels):
+     node tests/browser.test.mjs            alle Teile nebeneinander
+     node tests/browser.test.mjs server     Laptop + zwei Handys über den WLAN-Server
+     node tests/browser.test.mjs raum       dasselbe über einen nachgebauten Claude-Raum
+     node tests/browser.test.mjs pages      dasselbe als statische Seite wie auf GitHub, Browser zu Browser
+                                            (holt den Vermittlungsserver per npx)
+     node tests/browser.test.mjs allein     Einzelspiel, Tastatur, Zweierspiel, Weiterspielen */
+import { createRequire } from 'node:module'; import { spawn } from 'node:child_process'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import fs from 'node:fs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const SHOTS = process.env.SHOTS || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+const PORT = 18000 + (process.pid % 4000), URL0 = process.env.BASE || `http://localhost:${PORT}/`;
+const LAPTOP = { viewport: { width: 1280, height: 720 } }, HANDY = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true };
+const srv = spawn(process.execPath, [fileURLToPath(new URL('../server/local.mjs', import.meta.url)), PORT], { stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise(r => srv.stdout.once('data', r));
+const browser = await chromium.launch(), fails = [];
+
+/* Nachbau von claude.use("room"): gleiche Aufrufe, gleiche Grenzen, Pakete gehen auch mal verloren */
+const FAKE_ROOM = () => {
+  const me = Math.random().toString(36).slice(2, 10) + 'x', chan = new BroadcastChannel('raum'), rooms = new Map();
+  const check = (v, d = 1) => { if (typeof v === 'number' && !Number.isFinite(v)) throw 0; if (v && typeof v === 'object') { if (d > 8) throw 'zu tief'; for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v) && !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(k)) throw 'Schlüssel ' + k; if (x === undefined) throw 'undefined'; check(x, d + 1); } } };
+  const join = async name => {
+    let mine = {}, dirty = false, fn = null; const peers = new Map(), pend = { joined: [], updated: [], left: [] }; window.__raum = { groesste: 0, abgelehnt: [], gesendet: 0 };
+    const S = (p, presence) => ({ peer: p, by: null, isMe: p === me, sameTab: p === me, kind: 'viewer', guest: false, presence, updatedAt: Date.now() }); pend.joined.push(S(me, {}));
+    const say = m => chan.postMessage({ name, from: me, ...m });
+    const hear = e => { const m = e.data; if (m.name !== name) return; if (m.bye) { if (peers.delete(m.from)) pend.left.push(S(m.from, {})); return; } if (Math.random() < 0.03) return; const neu = !peers.has(m.from); peers.set(m.from, m.p); pend[neu ? 'joined' : 'updated'].push(S(m.from, m.p)); if (neu) say({ p: mine }); }; chan.addEventListener('message', hear);
+    const t = setInterval(() => { if (dirty) { dirty = false; window.__raum.gesendet++; say({ p: mine }); } if (fn && (pend.joined.length || pend.updated.length || pend.left.length)) { const c = { peers: [], joined: pend.joined.splice(0), updated: pend.updated.splice(0), left: pend.left.splice(0) }; fn(c); } }, 33);
+    addEventListener('pagehide', () => say({ bye: 1 })); say({ p: mine });
+    return { name, onPeers: f => { fn = f; return () => { fn = null; }; }, peers: () => [], presence: async patch => { const n = { ...mine }; for (const [k, v] of Object.entries(patch)) if (v === null) delete n[k]; else n[k] = v; try { check(n); const b = new TextEncoder().encode(JSON.stringify(n)).length; window.__raum.groesste = Math.max(window.__raum.groesste, b); if (b > 4096) throw 'zu groß ' + b; } catch (e) { window.__raum.abgelehnt.push(String(e)); throw Object.assign(new Error(e), { code: 'invalid_argument' }); } mine = structuredClone(n); dirty = true; }, leave: async () => { say({ bye: 1 }); clearInterval(t); chan.removeEventListener('message', hear); } };
+  };
+  window.claude = { use: async n => (n === 'room' ? { join } : null) };
+};
+
+async function open(name, opt, { ctx, url = URL0, fake, peer } = {}) {
+  const c = ctx || (await browser.newContext(opt)), p = await c.newPage(); if (ctx) await p.setViewportSize(opt.viewport);
+  p.on('pageerror', e => fails.push(`${name}: ${e.stack.split('\n').slice(0, 3).join(' | ')}`)); p.on('console', m => m.type() === 'error' && fails.push(`${name} Konsole: ${m.text()}`));
+  if (fake) await p.addInitScript(FAKE_ROOM); if (peer) await p.addInitScript(port => { window.DH_PEER = { host: '127.0.0.1', port, path: '/', secure: false }; }, peer); await p.goto(url); await p.waitForFunction('window.app', null, { timeout: 15000 }); return p;
+}
+const shot = (p, n) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}.png` });
+const until = (p, f, a, t = 15000) => p.waitForFunction(f, a, { timeout: t });
+const say = (part, t) => console.log(`${part.padEnd(7)} ${t}`);
+
+/* wie GitHub Pages: nur Dateien, unter einem Unterordner, kein Server dahinter */
+async function pages() {
+  const { createServer } = await import('node:http'), pub = fileURLToPath(new URL('../docs/', import.meta.url)), T = { html: 'text/html', js: 'text/javascript', css: 'text/css' }, peer = PORT + 5000;
+  const web = createServer((q, r) => { const m = q.url.match(/^\/donnerhuegel\/([\w/.-]*)$/), f = m && !m[1].includes('..') && pub + (m[1] || 'index.html'); if (!f || !fs.existsSync(f)) { r.writeHead(q.url === '/ws/da' ? 200 : 404).end(''); return; } r.writeHead(200, { 'content-type': T[f.split('.').pop()] || 'text/plain' }).end(fs.readFileSync(f)); }).listen(PORT + 4500);
+  const ps = spawn('npx', ['--yes', '-p', 'peer@1.0.2', 'peerjs', '--port', peer, '--path', '/', '--host', '127.0.0.1'], { stdio: 'ignore', detached: true });
+  try { for (let i = 0; i < 80; i++) { if (await fetch(`http://127.0.0.1:${peer}/peerjs/id`).then(r => r.ok).catch(() => false)) break; await new Promise(r => setTimeout(r, 250)); } await multi('pages', false, { url: `http://localhost:${PORT + 4500}/donnerhuegel/`, peer }); } finally { web.close(); process.kill(-ps.pid); }
+}
+
+async function multi(part, fake, extra) {
+  const ctx = fake ? await browser.newContext(LAPTOP) : null, o = { ctx, fake, ...extra };
+  const [H, A, B] = await Promise.all([open('Laptop', LAPTOP, o), open('Handy A', HANDY, o), open('Handy B', HANDY, o)]), all = [H, A, B];
+  // Playwright hält Seiten im selben Kontext alle sichtbar, also laufen auch alle Bilder weiter
+  await H.click('#btnRaum'); await until(H, 'app.phase==="lobby"'); const code = (await H.textContent('#codeGross')).trim(); assert.match(code, /^[A-Z]{4}$/);
+  await A.evaluate(c => { location.hash = 'spiel-' + c.toLowerCase(); }, code); await B.fill('#code', code.toLowerCase()); await B.click('#beitreten button');
+  await until(H, 'app.model.players.filter(p=>p.ai<0).length===3'); await Promise.all([until(A, 'app.model.players.length===4'), until(B, 'app.model.players.length===4')]); await shot(H, part + '_raum'); await shot(A, part + '_raum_handy');
+  say(part, 'drei Geräte in einem Raum');
+  await H.click('#lobbyStart'); await Promise.all(all.map(p => until(p, 'app.model.live&&app.seats.length===1')));
+  const [pa, pb] = await Promise.all([A, B].map(p => p.evaluate('app.seats[0].pid'))); assert.notEqual(pa, pb);
+  await A.evaluate(() => { app.seats[0].ang = 80; app.seats[0].pow = 40; }); await A.click('#feuer', { delay: 50 }); await until(H, id => app.src.match.sim.tower(id).cool > 0, pa, 4000); say(part, 'Schuss vom Handy kommt an');
+  const x0 = await H.evaluate(id => app.src.match.sim.tower(id).x, pb), W = await H.evaluate('app.view.W'), box = await B.locator('#beine button').nth(x0 > W / 2 ? 0 : 1).boundingBox();
+  await B.mouse.move(box.x + 30, box.y + 30); await B.mouse.down(); await until(H, ([id, x]) => Math.abs(app.src.match.sim.tower(id).x - x) > 12 || !app.src.match.sim.tower(id).alive, [pb, x0], 5000); await shot(B, part + '_lauf'); await B.mouse.up(); say(part, 'Turm läuft per Handy');
+  for (let i = 0; i < 5; i++) { await Promise.all(all.map((p, j) => p.evaluate(([i, j]) => { const s = app.seats[0]; s.ang = 45 + ((i * 37 + j * 50) % 90); s.pow = 35 + ((i * 23) % 40); app.press(s); s.held = false; }, [i, j]))); await H.waitForTimeout(700); }
+  await H.evaluate(() => { app.src.match.paused = true; }); await H.waitForTimeout(900);
+  const sum = await Promise.all(all.map(p => p.evaluate(() => { const S = app.src.state(); return JSON.stringify([app.view.terrain.checksum(), S.towers.map(t => [t.id, Math.ceil(t.hp), Math.round(t.x)])]); }))); assert.equal(new Set(sum).size, 1, 'Stände weichen ab: ' + sum.join('\n')); say(part, 'Gelände, Leben und Plätze überall gleich'); await H.evaluate(() => { app.src.match.paused = false; });
+  await B.reload(); await until(B, 'window.app&&(app.phase==="battle"||app.phase==="shop")&&app.seats.length===1'); assert.equal(await B.evaluate('app.seats[0].pid'), pb); await H.waitForTimeout(600);
+  const g = await Promise.all([H, B].map(p => p.evaluate('app.view.terrain.checksum()'))); if (await H.evaluate('app.phase==="battle"')) { await H.evaluate(() => { app.src.match.paused = true; }); await H.waitForTimeout(700); const h = await Promise.all([H, B].map(p => p.evaluate('app.view.terrain.checksum()'))); assert.equal(h[0], h[1], 'Gelände nach Neuladen'); await H.evaluate(() => { app.src.match.paused = false; }); } void g; say(part, 'nach Neuladen zurück im eigenen Turm');
+  await H.evaluate(() => { const s = app.src.match.sim; if (!s.over) for (const t of s.towers.slice(1)) if (t.alive) s.hurt(t, 999, 0, 'kugel'); }); await Promise.all(all.map(p => until(p, 'app.phase==="shop"')));
+  const before = await A.evaluate('app.model.invs[app.seats[0].pid].money'); await A.locator('.karte').nth(3).click(); await until(A, m => app.model.invs[app.seats[0].pid].money < m, before, 4000); assert.equal(await H.evaluate(id => app.src.match.player(id).money, pa), await A.evaluate('app.model.invs[app.seats[0].pid].money')); await shot(A, part + '_laden'); say(part, 'Einkauf am Handy');
+  await Promise.all(all.map(p => p.click('#ladenFertig'))); await Promise.all(all.map(p => until(p, 'app.model.round===2&&app.phase==="battle"'))); say(part, 'Runde 2 startet auf allen');
+  if (fake) { const r = await Promise.all(all.map(p => p.evaluate('window.__raum'))); assert.deepEqual(r.flatMap(x => x.abgelehnt), [], 'Raum lehnt Pakete ab'); say(part, `größte Pakete ${r.map(x => x.groesste).join(', ')} Byte von 4096`); }
+  await H.close(); await until(A, () => document.querySelector('#dialog').open, null, 20000); say(part, 'Gastgeber weg: ' + (await A.textContent('#dialog p')));
+}
+
+async function solo(part) {
+  const p = await open('Allein', LAPTOP); await p.click('#btnSolo'); await until(p, 'app.model.live'); const a0 = await p.evaluate('app.seats[0].ang');
+  await p.keyboard.down('ArrowLeft'); await p.waitForTimeout(300); await p.keyboard.up('ArrowLeft'); assert.ok((await p.evaluate('app.seats[0].ang')) > a0 + 1); await p.keyboard.press('KeyE'); assert.equal(await p.evaluate('app.seats[0].weapon'), 'drilling'); await p.keyboard.press('Space'); await until(p, 'app.src.match.sim.tower(app.seats[0].pid).cool>0'); say(part, 'Tastatur: zielen, Waffe, Feuer');
+  const x = await p.evaluate('app.src.match.sim.tower(0).x'), k = x > 780 ? 'KeyA' : 'KeyD'; await p.keyboard.down(k); await until(p, x => Math.abs(app.src.match.sim.tower(0).x - x) > 10, x, 5000); await p.keyboard.up(k); say(part, 'Tastatur: laufen');
+  await p.keyboard.press('Escape'); assert.ok(await p.evaluate('app.src.match.paused')); await p.keyboard.press('Escape'); await until(p, '!app.src.match.paused', null, 3000); say(part, 'Pause');
+  await p.evaluate(() => { const s = app.src.match.sim; for (const t of s.towers.slice(1)) s.hurt(t, 999, 0, 'kugel'); }); await until(p, 'app.phase==="shop"'); await p.locator('.karte').first().click(); const m = await p.evaluate('app.model.invs[0].money'); await p.waitForTimeout(150); await p.locator('.huelle .zurueck').first().click(); await until(p, m => app.model.invs[0].money > m, m, 3000); await p.locator('.karte').first().click(); await p.waitForTimeout(200);
+  await p.reload(); await p.waitForFunction('window.app'); await shot(p, 'weiter'); await p.click('#btnWeiter'); await until(p, 'app.phase==="shop"'); assert.ok(await p.evaluate('app.model.invs[0].equip.beine')); await p.click('#ladenFertig'); await until(p, 'app.model.round===2&&app.model.live'); assert.ok(await p.evaluate('app.src.match.sim.tower(0).legs')); say(part, 'Weiterspielen nach Neuladen, gekaufte Beine sind dran');
+}
+async function duo(part) {
+  const p = await open('Zu zweit', LAPTOP); await p.click('#btnDuo'); await until(p, 'app.model.live'); assert.equal(await p.evaluate('app.seats.length'), 2); await Promise.all([p.keyboard.press('Space'), p.keyboard.press('Enter')]); await until(p, 'app.src.match.sim.tower(0).cool>0&&app.src.match.sim.tower(1).cool>0', null, 4000); await shot(p, 'duo');
+  await p.evaluate(() => { const s = app.src.match.sim; for (const t of s.towers.slice(1)) s.hurt(t, 999, 0, 'kugel'); }); await until(p, 'app.phase==="shop"'); const t1 = await p.textContent('#ladenTitel'); await p.click('#ladenFertig'); assert.notEqual(await p.textContent('#ladenTitel'), t1); await p.click('#ladenFertig'); await until(p, 'app.model.round===2'); say(part, 'zu zweit an einer Tastatur, Laden nacheinander');
+}
+async function ganz(part) {   // eine ganze Partie im Zeitraffer bis zur Siegerehrung, dann Revanche
+  const p = await open('Ganz', HANDY); await p.evaluate(() => { app.opts.rounds = 3; app.startSolo(); }); await p.evaluate(() => { window.__t = setInterval(() => { if (!app.src) return; if (app.phase === 'battle') app.src.speed = 12; else if (app.phase === 'shop') app.ui.shopDone(); }, 100); });
+  await until(p, 'app.phase==="final"', null, 55000); await p.evaluate('clearInterval(window.__t)'); await p.waitForTimeout(500); await shot(p, 'finale'); await p.click('#btnNochmal'); await until(p, 'app.model.round===1&&app.phase==="battle"'); say(part, 'ganze Partie bis zum Sieger, Revanche');
+}
+
+const PARTS = { server: () => multi('server', false), raum: () => multi('raum', true), pages, allein: () => Promise.all([solo('allein'), duo('duo'), ganz('ganz')]) };
+const want = process.argv.slice(2), run = Object.entries(PARTS).filter(([n]) => !want.length || want.includes(n));
+const res = await Promise.allSettled(run.map(([, f]) => f())); res.forEach((r, i) => { if (r.status === 'rejected') fails.push(`${run[i][0]}: ${r.reason.stack.slice(0, 900)}`); });
+await browser.close(); srv.kill(); if (fails.length) { console.log('\nFEHLER\n' + fails.join('\n')); process.exit(1); } console.log('\nalles in Ordnung');

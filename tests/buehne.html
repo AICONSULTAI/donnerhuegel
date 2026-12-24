@@ -1,0 +1,14 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Bühnen-Test</title><link rel="stylesheet" href="../docs/css/fonts.css">
+<style>html,body{margin:0;height:100%;background:#222}canvas{width:100%;height:100%;display:block}</style><canvas id="c"></canvas>
+<script src="../docs/js/util.js"></script><script src="../docs/js/items.js"></script><script src="../docs/js/terrain.js"></script><script src="../docs/js/sim.js"></script><script src="../docs/js/ai.js"></script><script src="../docs/js/match.js"></script><script src="../docs/js/biomes.js"></script><script src="../docs/js/art.js"></script><script src="../docs/js/audio.js"></script><script src="../docs/js/view.js"></script>
+<script>
+const q=Object.fromEntries(new URLSearchParams(location.search)), view=new View(document.getElementById('c'),{play(){}}), evs=[];
+const m=new Match({cpu:+(q.n||4),level:1,biome:q.b||'wiese',attract:q.a==='1',rounds:9},e=>evs.push(e)); m.start();
+for(const t of m.sim.towers) if(q.legs) t.legs=true;
+let last=0; const ui={meIds:[0],aim:null,dragging:false};
+function state(){const s=m.sim;return{towers:s.towers,shots:s.shots,crates:s.crates,wind:s.wind,water:s.water,ts:m.scale,phase:m.phase}}
+// Vorspulen: nur die letzte halbe Sekunde wird Bild für Bild gezeichnet
+window.adv=sec=>{const n=Math.round(sec*60);let owed=0;for(let i=0;i<n;i++){m.tick(1/60);for(const e of evs.splice(0))view.handle(e);owed++;if(n-i<26?i%2===0||i===n-1:owed>=12){view.frame(owed/60,state(),ui);owed=0;}}};
+window.shoot=(id,w,ang,pow)=>{const t=m.sim.tower(id);t.cool=0;m.player(id).inv[w]=1;m.cmd(id,'fire',w,ang??t.ang,pow??t.pow)};
+Promise.all([500,700,800].map(w=>document.fonts.load(w+' 16px "Alegreya Sans"'))).then(()=>{window.ready=true});
+</script>

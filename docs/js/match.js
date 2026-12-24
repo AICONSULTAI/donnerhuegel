@@ -1,0 +1,254 @@
+'use strict';
+/* Der Gastgeber: Runden, Geld, Laden, Computergegner.
+   Sagt alles, was passiert, als Ereignis an onEvent(ev). */
+
+const BIOME_IDS = ['wiese', 'abend', 'nacht', 'frost', 'duene', 'glut'];
+const worldWidth = n => [1560, 1560, 1560, 1680, 1860, 2060, 2240][clamp(n, 0, 6)];
+const START_KIT = { drilling: 2, brummer: 1, kuppel: 1 };
+
+class Match {
+  constructor(cfg, onEvent) {
+    this.cfg = { rounds: 5, cpu: 3, level: 1, biome: 'zufall', start: 600, multi: false, attract: false, ...cfg };
+    this.onEvent = onEvent; this.players = []; this.phase = 'lobby'; this.round = 0;
+    this.sim = null; this.acc = 0; this.scale = 1; this.slowT = 0; this.timer = 0; this.paused = false;
+    this.roundEv = null; this.lastBiome = '';
+  }
+  emit(...ev) { this.onEvent(ev); }
+
+  /* --- Mitspieler --------------------------------------------------- */
+  addPlayer({ uid = '', name, color, design, ai = -1, peer = '' }) {
+    if (this.players.length >= 6) return null;
+    const used = this.players.map(p => p.id); let id = 0; while (used.includes(id)) id++;
+    const free = COLORS.map((_, i) => i).filter(i => !this.players.some(p => p.color === i));
+    if (color === undefined || !free.includes(color)) color = ai >= 0 ? pick(free) : free[0];
+    if (design === undefined) design = (Math.random() * DESIGNS.length) | 0;
+    const p = {
+      id, uid, name: this._free(String(name || 'Turm').slice(0, 14), null), color, design, ai, peer, conn: true, ready: false,
+      money: this.cfg.start, inv: { ...START_KIT }, equip: {}, receipts: [],
+      stars: 0, kills: 0, dmg: 0, wins: 0, rDmg: 0, rKills: 0, bot: ai >= 0 ? new Bot(ai) : null,
+    };
+    this.players.push(p); this._roster(); this._inv(p);
+    return p;
+  }
+  fillBots() {
+    const bots = this.players.filter(p => p.ai >= 0), humans = this.players.length - bots.length;
+    const want = clamp(this.cfg.cpu, 0, 6 - humans);
+    while (this.players.filter(p => p.ai >= 0).length > want) this.players.splice(this.players.findLastIndex(p => p.ai >= 0), 1);
+    while (this.players.filter(p => p.ai >= 0).length < want) {
+      const names = BOT_NAMES.filter(n => !this.players.some(p => p.name === n));
+      this.addPlayer({ name: pick(names), ai: this.cfg.level });
+    }
+    for (const p of this.players) if (p.ai >= 0) { p.ai = this.cfg.level; p.bot = new Bot(p.ai); }
+    this._roster();
+  }
+  /* gleiche Namen bekommen eine Nummer */
+  _free(name, self) { let n = name, i = 2; while (this.players.some(p => p !== self && p.name === n)) n = `${name} ${i++}`; return n; }
+  player(id) { return this.players.find(p => p.id === id); }
+  removePlayer(id) { this.players = this.players.filter(p => p.id !== id); this._roster(); }
+  setConn(id, on) {
+    const p = this.player(id); if (!p || p.conn === on) return;
+    p.conn = on; p.bot = on ? null : new Bot(1);
+    if (!on && this.phase === 'lobby') { this.removePlayer(id); this.fillBots(); return; }
+    if (!on) p.ready = true;
+    this._roster(); this._checkReady();
+  }
+  setProfile(id, name, color, design) {
+    const p = this.player(id); if (!p) return;
+    p.name = this._free(String(name || 'Turm').slice(0, 14), p);
+    if (COLORS[color] && !this.players.some(o => o !== p && o.color === color)) p.color = color;
+    if (DESIGNS[design]) p.design = design;
+    this._roster();
+  }
+  setCfg(c) { Object.assign(this.cfg, c); this.emit('cfg', this._cfg()); this.fillBots(); }
+  _cfg() { const { rounds, cpu, level, biome, multi } = this.cfg; return { rounds, cpu, level, biome, multi }; }
+  rosterRows() { return this.players.map(p => [p.id, p.uid, p.name, p.color, p.design, p.ai, p.conn ? 1 : 0, p.ready ? 1 : 0, p.stars, p.kills, p.dmg, p.wins]); }
+  _roster() { this.emit('roster', this.rosterRows()); }
+  _inv(p) { if (p.ai < 0) this.emit('inv', p.id, p.money, { ...p.inv }, { ...p.equip }); }
+
+  /* --- Ablauf ------------------------------------------------------- */
+  start() { this.fillBots(); this.emit('cfg', this._cfg()); this.nextRound(); }
+  nextRound() {
+    this.round++; this.phase = 'battle';
+    const W = worldWidth(this.players.length), seed = (Math.random() * 2 ** 31) | 0;
+    let biome = this.cfg.biome;
+    if (!BIOME_IDS.includes(biome)) biome = pick(BIOME_IDS.filter(b => b !== this.lastBiome));
+    this.lastBiome = biome;
+    const style = pick(STYLES), floodAt = 62 + this.players.length * 4;
+    // im ersten Gefecht darf jeder die Wanderbeine ausprobieren
+    if (this.round === 1 && !this.cfg.attract) for (const p of this.players) p.equip.beine = 1;
+    for (const p of this.players) { p.rDmg = p.rKills = 0; p.ready = false; p.receipts = []; if (p.bot) p.bot = new Bot(p.ai >= 0 ? p.ai : 1); }
+    this.sim = new Sim({ seed, W, style, players: this.players, bank: this, floodAt: this.cfg.attract ? 999 : floodAt, wind0: Math.round(rand(-30, 30)) });
+    this.scale = 1; this.slowT = 0; this.timer = this.cfg.attract ? 0.6 : 3.4; this.ending = false;
+    this.roundEv = ['round', this.round, seed, biome, style, W, this.players.length];
+    for (const p of this.players) this._inv(p);
+    this._roster();
+    this.emit(...this.roundEv);
+    this.emit('phase', 'battle', this.timer);
+  }
+  /* vom Sim benutzt */
+  take(pid, id) {
+    if (id === 'kugel' || this.cfg.attract) return true;
+    const p = this.player(pid); if (!p || !(p.inv[id] > 0)) return false;
+    p.inv[id]--; if (p.ai < 0) this.emit('amm', pid, id, p.inv[id]);
+    return true;
+  }
+  damage(src, dst, n) { const p = this.player(src); if (p) { p.dmg += n; p.rDmg += n; p.money += n * 5; } }
+  kill(src, dst) { const p = this.player(src); if (p && src !== dst) { p.kills++; p.rKills++; p.stars++; p.money += 250; } }
+  loot(pid) {
+    const p = this.player(pid), r = Math.random(); let label;
+    if (r < 0.28) { p.money += 250; label = '+250 Taler'; }
+    else {
+      const id = r < 0.42 ? pick(['flicken', 'kuppel']) : pick(['brummer', 'regen', 'nase', 'hopser', 'maulwurf', 'beben', 'lanze', 'frost', 'feuer', 'portal', 'feder', 'luftpost', 'strudel']);
+      const n = ITEMS[id].pack > 1 ? 2 : 1; p.inv[id] = (p.inv[id] || 0) + n; label = `${n}× ${ITEMS[id].n}`;
+    }
+    this._inv(p); return label;
+  }
+
+  _finishRound() {
+    this.ending = true; this.timer = 5.2; this.slowT = 1.5; this.scale = 0.28;
+    const w = this.player(this.sim.winner);
+    if (w) { w.stars += 3; w.wins++; w.money += 400; }
+    const rows = this.players.map(p => { p.money += 400; return [p.id, p.rDmg, p.rKills, 400 + p.rDmg * 5 + p.rKills * 250 + (p === w ? 400 : 0)]; });
+    for (const p of this.players) p.equip = {};
+    this.emit('end', this.sim.winner, rows); this._roster();
+  }
+  _afterRound() {
+    if (this.cfg.attract) { this.round = 0; this.nextRound(); return; }
+    if (this.round >= this.cfg.rounds) {
+      this.phase = 'final';
+      const rank = this.ranking().map(p => [p.id, p.stars, p.wins, p.kills, p.dmg]);
+      this.emit('phase', 'final', 0); this.emit('final', rank); return;
+    }
+    this.phase = 'shop'; this.timer = this.cfg.multi ? 60 : 1e9;
+    for (const p of this.players) {
+      p.ready = !p.conn || p.ai >= 0; p.receipts = [];
+      if (p.bot) Bot.shop(p, id => this._buy(p, id));
+      this._inv(p);
+    }
+    this._roster(); this.emit('phase', 'shop', this.cfg.multi ? this.timer : 0); this._checkReady();
+  }
+  ranking() { return [...this.players].sort((a, b) => b.stars - a.stars || b.dmg - a.dmg); }
+  _buy(p, id) {
+    const it = ITEMS[id];
+    if (!it || !it.price || p.money < it.price || (it.runde && p.equip[id])) return false;
+    p.money -= it.price; p.receipts.push(id);
+    if (it.runde) p.equip[id] = 1; else p.inv[id] = (p.inv[id] || 0) + it.pack;
+    return true;
+  }
+  _refund(p, id) {
+    const i = p.receipts.lastIndexOf(id); if (i < 0) return false;
+    p.receipts.splice(i, 1); p.money += ITEMS[id].price;
+    if (ITEMS[id].runde) delete p.equip[id]; else p.inv[id] -= ITEMS[id].pack;
+    return true;
+  }
+  _checkReady() { if (this.phase === 'shop' && this.players.every(p => p.ready || p.ai >= 0 || !p.conn)) this.timer = Math.min(this.timer, 0.4); }
+
+  /* --- Eingaben (lokal oder übers Netz, immer mit pid) -------------- */
+  input(pid, i) {
+    const t = this.sim && this.sim.tower(pid); if (!t || this.phase !== 'battle' || this.paused) return;
+    if (Number.isFinite(i.ang)) t.ang = clamp(i.ang, -30, 210);
+    if (Number.isFinite(i.pow)) t.pow = clamp(i.pow, 5, 100);
+    if (ITEMS[i.weapon]) t.weapon = i.weapon;
+    t.move = i.move > 0 ? 1 : i.move < 0 ? -1 : 0;
+  }
+  cmd(pid, name, ...a) {
+    const p = this.player(pid); if (!p || (this.paused && this.phase === 'battle')) return;
+    const t = this.sim && this.sim.tower(pid);
+    switch (name) {
+      case 'fire':
+        if (t && this.phase === 'battle') { this.input(pid, { ang: a[1], pow: a[2], weapon: a[0], move: t.move }); this.sim.fire(t, a[0]); }
+        break;
+      case 'use': if (t && this.phase === 'battle') this.sim.use(t, a[0]); break;
+      case 'buy': if (this.phase === 'shop' && this._buy(p, a[0])) this._inv(p); break;
+      case 'back': if (this.phase === 'shop' && this._refund(p, a[0])) this._inv(p); break;
+      case 'ready': if (this.phase === 'shop' && p.ready !== !!a[0]) { p.ready = !!a[0]; this._roster(); this._checkReady(); } break;
+      case 'say': if (EMOTES[a[0]] && this.phase === 'battle') this.emit('say', pid, a[0]); break;
+    }
+  }
+
+  /* --- Takt ----------------------------------------------------------- */
+  tick(dt) {
+    if (this.paused) return;
+    dt = Math.min(dt, 0.25);
+    if (this.phase === 'battle') {
+      if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.scale = 1; }
+      const sim = this.sim;
+      if (!sim.live && !this.ending) { this.timer -= dt; if (this.timer <= 0) { sim.live = true; this.emit('go'); } }
+      this.acc = Math.min(this.acc + dt * this.scale, 0.2);
+      while (this.acc >= TICK) {
+        this.acc -= TICK;
+        for (const p of this.players) if (p.bot) {
+          const t = sim.tower(p.id);
+          if (t) p.bot.update(sim, t, this.cfg.attract ? ATTRACT_INV : p.inv, TICK, { fire: id => sim.fire(t, id), use: id => sim.use(t, id) });
+        }
+        sim.step();
+        if (sim.out.length) { const o = sim.out; sim.out = []; for (const ev of o) this._relay(ev); }
+      }
+      if (sim.over && !this.ending) this._finishRound();
+      if (this.ending) { this.timer -= dt; if (this.timer <= 0) this._afterRound(); }
+    } else if (this.phase === 'shop') {
+      this.timer -= dt; if (this.timer <= 0) this.nextRound();
+    }
+  }
+  _relay(ev) {
+    this.onEvent(ev);
+    if (ev[0] === 'boom' && ev[4] === 'sonne') { this.scale = 0.35; this.slowT = 0.7; }
+    // Computergegner reden auch
+    if (ev[0] === 'dmg' && ev[2] > 24 && Math.random() < 0.3) {
+      const a = this.player(ev[3]), b = this.player(ev[1]);
+      if (b && b.ai >= 0 && Math.random() < 0.5) this.emit('say', b.id, Math.random() < 0.5 ? 1 : 2);
+      else if (a && a.ai >= 0 && a !== b) this.emit('say', a.id, Math.random() < 0.6 ? 4 : 3);
+    }
+  }
+
+  /* Gleiche Leute, neue Partie */
+  reset() {
+    this.phase = 'lobby'; this.round = 0; this.sim = null; this.roundEv = null; this.ending = false;
+    for (const p of this.players) Object.assign(p, { money: this.cfg.start, inv: { ...START_KIT }, equip: {}, receipts: [], stars: 0, kills: 0, dmg: 0, wins: 0, ready: false });
+    this.players = this.players.filter(p => p.conn);
+    this.fillBots(); for (const p of this.players) this._inv(p); this.emit('phase', 'lobby', 0);
+  }
+
+  /* --- Speichern (nur Einzelspiel, zwischen den Runden) -------------- */
+  save() {
+    return { cfg: this.cfg, round: this.round, players: this.players.map(({ bot, receipts, ...p }) => p) };
+  }
+  static load(s, onEvent) {
+    const m = new Match(s.cfg, onEvent); m.round = s.round;
+    m.players = s.players.map(p => ({ ...p, receipts: [], bot: p.ai >= 0 ? new Bot(p.ai) : null }));
+    return m;
+  }
+  resumeShop() {
+    this.emit('cfg', this._cfg()); this._roster(); this.phase = 'shop'; this.timer = 1e9;
+    for (const p of this.players) { p.ready = p.ai >= 0; this._inv(p); }
+    this.emit('phase', 'shop', 0);
+  }
+}
+const ATTRACT_INV = { drilling: 9, hopser: 9, fass: 9, brummer: 9, regen: 9, nase: 9, luftpost: 1, feuer: 9, beben: 9, lanze: 9, maulwurf: 9, strudel: 1, frost: 9 };
+
+/* Was jedes Gerät über die Partie weiß. Wird nur aus Ereignissen gefüttert. */
+class Model {
+  constructor() { this.cfg = {}; this.players = []; this.invs = {}; this.phase = 'lobby'; this.phaseEnd = 0; this.round = 0; this.live = false; this.last = null; this.final = null; this.uid = ''; }
+  get me() { return this.uid ? this.players.find(p => p.uid === this.uid) || null : null; }
+  player(id) { return this.players.find(p => p.id === id); }
+  apply(ev) {
+    switch (ev[0]) {
+      case 'cfg': this.cfg = ev[1]; break;
+      case 'roster':
+        this.players = ev[1].map(r => ({ id: r[0], uid: r[1], name: r[2], color: r[3], design: r[4], ai: r[5], conn: !!r[6], ready: !!r[7], stars: r[8], kills: r[9], dmg: r[10], wins: r[11] }));
+        break;
+      case 'inv': this.invs[ev[1]] = { money: ev[2], inv: { ...ev[3] }, equip: { ...ev[4] } }; break;
+      case 'amm': if (this.invs[ev[1]]) this.invs[ev[1]].inv[ev[2]] = ev[3]; break;
+      case 'round': this.round = ev[1]; this.live = false; this.last = null; break;
+      case 'phase': this.phase = ev[1]; this.phaseEnd = ev[2] ? performance.now() + ev[2] * 1000 : 0; break;
+      case 'go': this.live = true; break;
+      case 'end': this.live = false; this.last = { winner: ev[1], rows: ev[2] }; break;
+      case 'final': this.final = ev[1]; break;
+      case 'sync': {   // voller Abgleich nach Beitritt oder Funkloch
+        const s = ev[1]; this.apply(['cfg', s.c]); this.apply(['roster', s.r]);
+        this.round = s.n; this.live = !!s.live; this.last = null; if (s.f) this.final = s.f;
+        this.phase = s.p; this.phaseEnd = s.pe ? performance.now() + s.pe : 0; break;
+      }
+    }
+  }
+}

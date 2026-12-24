@@ -1,0 +1,461 @@
+'use strict';
+/* Die Schlacht in Echtzeit. Läuft nur beim Gastgeber, kennt keine Grafik und keinen Ton.
+   Alles Sichtbare geht als Ereignis über emit() hinaus. */
+
+const G = 430, VMAX = 1010, TICK = 1 / 60;
+const BODY_W = 30, BODY_H = 92, PIVOT = 62, BARREL = 50, LEGLIFT = 36;
+const SHIELD_R = 80;
+const rad = d => (d * Math.PI) / 180;
+
+class Sim {
+  /* bank: { take(pid,id):bool, damage(src,dst,n), kill(src,dst,cause), loot(pid) } */
+  constructor({ seed, W, style, players, bank, floodAt = 85, crates = true, wind0 = 0 }) {
+    this.W = W; this.bank = bank; this.out = [];
+    this.terrain = Terrain.generate(seed, W, players.length, style);
+    this.rng = makeRng(seed ^ 0x5bd1e995);
+    this.t = 0; this.live = false; this.over = false; this.winner = -1;
+    this.water = WATER; this.floodAt = floodAt; this.flooding = false;
+    this.wind = wind0; this.windGoal = wind0; this.windT = 14;
+    this.shots = []; this.holes = []; this.quakes = []; this.planes = []; this.crates = [];
+    this.crateT = crates ? 11 : Infinity;
+    this.nid = 1;
+    const order = this._shuffle([...players.keys()]);
+    this.towers = players.map((p, i) => {
+      const x = this.terrain.spawns[order[i]], e = p.equip || {};
+      const hp = 100 + (e.mauer ? 50 : 0);
+      return {
+        id: p.id, x, y: this.terrain.foot(x, 22), vx: 0, vy: 0, air: false, fallFrom: 0, jump: false,
+        ang: x < W / 2 ? 55 : 125, pow: 55, move: 0, hp, maxHp: hp, acc: 0, accSrc: -1, accT: 0,
+        shield: 0, shieldT: 0, cool: 0, coolMax: 1, frozen: 0, weapon: 'kugel',
+        legs: !!e.beine, scope: !!e.rohr, chute: !!e.schirm, fast: !!e.lader,
+        steam: 100, walking: false, alive: true, lastHit: -1, lastHitT: -99,
+      };
+    });
+  }
+  _shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (this.rng() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  emit(...ev) { this.out.push(ev); }
+  op(...o) { this.terrain.apply(o); this.emit('op', ...o); }
+  tower(id) { return this.towers.find(t => t.id === id); }
+  alive() { return this.towers.filter(t => t.alive); }
+  pivotY(t) { return t.y - PIVOT - (t.legs ? LEGLIFT : 0); }
+  muzzle(t, ang = t.ang) {
+    const a = rad(ang);
+    return [t.x + Math.cos(a) * BARREL, this.pivotY(t) - Math.sin(a) * BARREL];
+  }
+
+  /* --- Befehle ------------------------------------------------------ */
+  fire(t, id) {
+    const it = ITEMS[id];
+    if (!it || !it.reload || !t.alive || !this.live || t.cool > 0 || t.frozen > 0) return false;
+    if (id === 'feder' && t.air) return false;
+    if (!this.bank.take(t.id, id)) return false;
+    t.cool = t.coolMax = it.reload * (t.fast ? 0.66 : 1);
+    const a = rad(t.ang), cx = Math.cos(a), cy = -Math.sin(a), v = (VMAX * Math.max(8, t.pow)) / 100;
+    const [mx, my] = this.muzzle(t);
+    this.emit('fire', t.id, id, Math.round(mx), Math.round(my), Math.round(t.ang * 10) / 10, Math.round(t.pow));
+    if (id === 'lanze') { this._beam(t, mx, my, cx, cy); return true; }
+    if (id === 'feder') {
+      t.air = true; t.jump = true; t.fallFrom = t.y; t.y -= 3;
+      t.vx = cx * v * 0.72; t.vy = cy * v * 0.72;
+      return true;
+    }
+    if (id === 'drilling') {
+      for (const off of [-3.2, 0, 3.2]) {
+        const b = rad(t.ang + off);
+        this._shot('drilling', t.id, mx, my, Math.cos(b) * v, -Math.sin(b) * v);
+      }
+      return true;
+    }
+    this._shot(id, t.id, mx, my, cx * v, cy * v);
+    return true;
+  }
+  use(t, id) {
+    if (!t.alive || !this.live) return false;
+    if (id === 'kuppel') {
+      if (t.shield > 20 || !this.bank.take(t.id, id)) return false;
+      t.shield = 60; t.shieldT = 9; this.emit('shield', t.id, 1); return true;
+    }
+    if (id === 'flicken') {
+      if (t.hp >= t.maxHp || !this.bank.take(t.id, id)) return false;
+      const n = Math.min(40, t.maxHp - t.hp); t.hp += n; this.emit('heal', t.id, Math.round(n)); return true;
+    }
+    return false;
+  }
+  _shot(k, o, x, y, vx, vy, extra) {
+    if (this.shots.length > 60) return null;
+    const s = { id: this.nid++, k, o, x, y, vx, vy, age: 0, n: 0, mode: 0, ...extra };
+    this.shots.push(s); return s;
+  }
+
+  /* --- Schaden ------------------------------------------------------ */
+  hurt(t, amt, src, cause) {
+    if (!t.alive || amt <= 0) return;
+    if (t.shield > 0 && cause !== 'wasser') {
+      const s = Math.min(t.shield, amt); t.shield -= s; amt -= s;
+      this.emit('shield', t.id, t.shield > 0 ? 2 : 0);
+      if (amt <= 0) return;
+    }
+    if (src >= 0 && src !== t.id) { t.lastHit = src; t.lastHitT = this.t; }
+    amt = Math.min(Math.round(amt), Math.ceil(t.hp));
+    if (amt <= 0) return;
+    t.hp -= amt;
+    if (src >= 0 && src !== t.id) this.bank.damage(src, t.id, amt);
+    this.emit('dmg', t.id, amt, src);
+    if (t.hp <= 0) this._die(t, src, cause);
+  }
+  /* Dauerschaden sammeln, damit nicht jeder Tick eine Zahl wirft */
+  drip(t, dps, dt, src, cause) {
+    t.acc += dps * dt; t.accSrc = src; t.accCause = cause;
+  }
+  _die(t, src, cause) {
+    t.alive = false; t.hp = 0; t.shield = 0;
+    // wer jemanden ins Wasser schubst, bekommt den Abschuss
+    if ((src < 0 || src === t.id) && t.lastHit >= 0 && this.t - t.lastHitT < 9) src = t.lastHit;
+    this.bank.kill(src, t.id, cause);
+    this.emit('die', t.id, src, cause);
+    const x = Math.round(t.x), y = Math.round(t.y - 26);
+    this.emit('boom', x, y, 70, 'turm', -1);
+    this.op('c', x, y + 22, 52);
+    for (const o of this.towers) if (o !== t && o.alive) {
+      const d = this._dist(o, x, y); if (d < 90) this.hurt(o, 20 * (1 - d / 90), src, 'turm');
+    }
+  }
+  _dist(t, x, y) {
+    const lift = t.legs ? LEGLIFT : 0;
+    const dx = Math.max(0, Math.abs(x - t.x) - BODY_W * 0.7);
+    const dy = y < t.y - BODY_H - lift ? t.y - BODY_H - lift - y : y > t.y ? y - t.y : 0;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  explode(x, y, r, d, kind, src) {
+    x = Math.round(x); y = Math.round(y); r = Math.round(r);
+    this.emit('boom', x, y, r, kind, src);
+    this.op('c', x, y, r);
+    const R = r * 1.35 + 16;
+    for (const t of this.towers) {
+      if (!t.alive) continue;
+      const k = 1 - this._dist(t, x, y) / R;
+      if (k > 0) this.hurt(t, d * Math.min(1, k * 1.35), src, kind);
+    }
+    for (const c of this.crates) if (!c.dead && (c.x - x) ** 2 + (c.y - 14 - y) ** 2 < (r + 26) ** 2) this._loot(c, src);
+  }
+  _loot(c, pid) {
+    c.dead = true;
+    const t = this.tower(pid);
+    if (t && t.alive) { const what = this.bank.loot(pid); this.emit('loot', c.id, pid, what, Math.round(c.x), Math.round(c.y)); }
+    else this.emit('loot', c.id, -1, '', Math.round(c.x), Math.round(c.y));
+  }
+
+  /* --- Besondere Waffen -------------------------------------------- */
+  _beam(t, x, y, cx, cy) {
+    const L = this.W + 900, x1 = Math.round(x + cx * L), y1 = Math.round(y + cy * L);
+    x = Math.round(x); y = Math.round(y);
+    this.emit('beam', t.id, x, y, x1, y1);
+    this.op('s', x, y, x1, y1, ITEMS.lanze.r);
+    for (const o of this.towers) {
+      if (o === t || !o.alive) continue;
+      const px = o.x - x, py = o.y - 45 - (o.legs ? LEGLIFT : 0) - y, along = px * cx + py * cy;
+      if (along < 0) continue;
+      const off = Math.abs(px * cy - py * cx);
+      if (off < 52) this.hurt(o, ITEMS.lanze.d * (off < 34 ? 1 : 0.6), t.id, 'lanze');
+    }
+  }
+  _impact(s, hit) {
+    const it = ITEMS[s.k], x = s.x, y = s.y;
+    s.dead = true;
+    switch (s.k) {
+      case 'wall': this.emit('mound', Math.round(x), Math.round(y)); this.op('m', Math.round(x), 165, 105); this._liftOut(); break;
+      case 'feuer': {
+        this.explode(x, y, it.r, 14, 'feuer', s.o);
+        for (let i = 0; i < 18; i++) {
+          const a = this.rng() * Math.PI, v = 60 + this.rng() * 200;
+          this._shot('flamme', s.o, x, y - 10, Math.cos(a) * v, -Math.sin(a) * v, { life: 3.6 + this.rng() * 1.8 });
+        }
+        break;
+      }
+      case 'frost':
+        this.emit('boom', Math.round(x), Math.round(y), it.r, 'frost', s.o);
+        for (const t of this.towers) if (t.alive && this._dist(t, x, y) < it.r + 14) {
+          if (t.shield > 0) { t.shield = 0; t.shieldT = 0; this.emit('shield', t.id, 0); }
+          t.frozen = Math.max(t.frozen, 4); this.emit('freeze', t.id); this.hurt(t, it.d, s.o, 'frost');
+        }
+        break;
+      case 'beben': {
+        this.explode(x, y, it.r, 16, 'beben', s.o);
+        this.emit('quake', Math.round(x), Math.round(y));
+        this.quakes.push({ x, o: s.o, r: 0, hit: new Set() });
+        break;
+      }
+      case 'luftpost': {
+        const dir = this.rng() < 0.5 ? 1 : -1;
+        this.emit('plane', Math.round(x), dir, Math.round(Math.min(...this.alive().map(t => t.y), y) - 330));
+        this.planes.push({ x, dir, t: 0, n: 0, o: s.o, y: Math.min(...this.alive().map(t => t.y), y) - 330 });
+        break;
+      }
+      case 'strudel':
+        this.holes.push({ id: this.nid++, x, y: y - 40, t: 0, o: s.o, bite: 0 });
+        this.emit('hole', this.nid - 1, Math.round(x), Math.round(y - 40));
+        break;
+      case 'portal': {
+        const t = this.tower(s.o);
+        if (t && t.alive) {
+          const x0 = Math.round(t.x), y0 = Math.round(t.y);
+          t.x = clamp(x, 40, this.W - 40); t.y = this.terrain.foot(t.x, 22); t.air = false; t.vy = t.vx = 0; t.jump = false;
+          this._separate(t);
+          this.emit('portal', t.id, x0, y0, Math.round(t.x), Math.round(t.y));
+        }
+        break;
+      }
+      case 'sonne': this.explode(x, y, it.r, it.d, 'sonne', s.o); break;
+      case 'tropfen': this.explode(x, y, ITEMS.regen.r, ITEMS.regen.d, 'kugel', s.o); break;
+      case 'paket': this.explode(x, y, ITEMS.luftpost.r, ITEMS.luftpost.d, 'kugel', s.o); break;
+      default: this.explode(x, y, it.r, it.d, s.k, s.o);
+    }
+  }
+  /* wer aufgeschüttet wird, steigt mit nach oben */
+  _liftOut() {
+    for (const t of this.towers) if (t.alive && !t.air) { const g = this.terrain.foot(t.x, 22); if (g < t.y) t.y = g; }
+  }
+  _separate(t) {
+    for (let k = 0; k < 4; k++) for (const o of this.towers) {
+      if (o === t || !o.alive) continue;
+      const d = t.x - o.x; if (Math.abs(d) < 62 && Math.abs(t.y - o.y) < 110) t.x = clamp(o.x + (d >= 0 ? 62 : -62), 34, this.W - 34);
+    }
+  }
+
+  /* --- ein Zeitschritt --------------------------------------------- */
+  step() {
+    const dt = TICK; this.t += dt;
+    if ((this.windT -= dt) < 0) { this.windT = 13 + this.rng() * 8; this.windGoal = Math.round((this.rng() * 2 - 1) * 46); this.emit('wind', this.windGoal); }
+    this.wind += (this.windGoal - this.wind) * Math.min(1, dt * 0.7);
+    if (this.live && !this.over && this.t > this.floodAt) {
+      if (!this.flooding) { this.flooding = true; this.emit('flood'); }
+      this.water = Math.max(380, this.water - 9.5 * dt);
+    }
+    for (const t of this.towers) this._stepTower(t, dt);
+    const n = this.shots.length;
+    for (let i = 0; i < n; i++) this._stepShot(this.shots[i], dt);
+    for (const h of this.holes) this._stepHole(h, dt);
+    for (const q of this.quakes) this._stepQuake(q, dt);
+    for (const p of this.planes) this._stepPlane(p, dt);
+    this._stepCrates(dt);
+    if (this.shots.some(s => s.dead)) this.shots = this.shots.filter(s => !s.dead);
+    if (this.holes.some(s => s.dead)) this.holes = this.holes.filter(s => !s.dead);
+    if (this.quakes.some(s => s.dead)) this.quakes = this.quakes.filter(s => !s.dead);
+    if (this.planes.some(s => s.dead)) this.planes = this.planes.filter(s => !s.dead);
+    if (this.live && !this.over) {
+      const a = this.alive();
+      if (a.length <= 1) { this.over = true; this.winner = a.length ? a[0].id : -1; }
+    }
+  }
+
+  _stepTower(t, dt) {
+    if (!t.alive) return;
+    const T = this.terrain;
+    if (this.live) t.cool = Math.max(0, t.cool - (t.frozen > 0 ? 0 : dt));
+    t.frozen = Math.max(0, t.frozen - dt);
+    if (t.shieldT > 0 && (t.shieldT -= dt) <= 0) { t.shield = 0; this.emit('shield', t.id, 0); }
+    t.accT += dt;
+    if (t.accT > 0.35) { t.accT = 0; if (t.acc >= 1) { const n = Math.floor(t.acc); t.acc -= n; this.hurt(t, n, t.accSrc, t.accCause); if (!t.alive) return; } }
+    t.walking = false;
+    if (t.air) {
+      t.vy += G * dt;
+      if (!t.jump && t.chute) t.vy = Math.min(t.vy, 95);
+      t.vx += this.wind * 0.25 * dt;
+      if (!t.jump) t.vx *= 1 - 0.8 * dt;
+      t.x += t.vx * dt; t.y += t.vy * dt;
+      if (t.x < 34) { t.x = 34; t.vx = Math.abs(t.vx) * 0.4; }
+      if (t.x > this.W - 34) { t.x = this.W - 34; t.vx = -Math.abs(t.vx) * 0.4; }
+      t.fallFrom = Math.min(t.fallFrom, t.y);
+      const g = T.foot(t.x, 22);
+      if (t.vy > 0 && t.y >= g) {
+        t.y = g; t.air = false; const drop = g - t.fallFrom, v = t.vy; t.vx = t.vy = 0;
+        if (t.jump) {
+          t.jump = false; this.emit('stomp', t.id, Math.round(t.x), Math.round(t.y));
+          this.op('c', Math.round(t.x), Math.round(t.y - 6), 26);
+          for (const o of this.towers) if (o !== t && o.alive && Math.abs(o.x - t.x) < 120 && Math.abs(o.y - t.y) < 110) {
+            this.hurt(o, ITEMS.feder.d * (Math.abs(o.x - t.x) < 66 ? 1.4 : 0.7), t.id, 'feder');
+          }
+          this._separate(t);
+        } else if (drop > 16) {
+          this.emit('land', t.id, Math.round(drop));
+          if (drop > 62 && !t.chute) this.hurt(t, Math.min(42, (drop - 62) * 0.24), t.lastHit >= 0 && this.t - t.lastHitT < 6 ? t.lastHit : -1, 'sturz');
+        }
+        if (v < 0) return;
+      }
+    } else {
+      const g = T.foot(t.x, 22);
+      if (g - t.y > 5) { t.air = true; t.vy = 0; t.vx = 0; t.fallFrom = t.y; } else t.y = g;
+      if (t.legs && t.move && t.steam > 0 && t.frozen <= 0 && this.live) {
+        const sl = (T.foot(t.x + t.move * 14, 10) - t.y) / 14;            // negativ = bergauf
+        const sp = 108 * clamp(1 + sl * 0.42, 0.24, 1.25);
+        const nx = clamp(t.x + t.move * sp * dt, 34, this.W - 34);
+        const blocked = this.towers.some(o => o !== t && o.alive && Math.abs(o.x - nx) < 60 && Math.abs(o.x - nx) < Math.abs(o.x - t.x) && Math.abs(o.y - t.y) < 100);
+        if (!blocked && sl > -2.7) { t.x = nx; t.y = Math.min(T.foot(nx, 22), t.y + 6); t.walking = true; t.steam = Math.max(0, t.steam - 21 * dt); }
+      }
+    }
+    if (!t.walking) t.steam = Math.min(100, t.steam + 9 * dt);
+    if (t.y > this.water + 30 + (t.legs ? LEGLIFT : 0)) this.drip(t, 24, dt, -1, 'wasser');
+  }
+
+  _hitTower(s, x, y) {
+    for (const t of this.towers) {
+      if (!t.alive || (t.id === s.o && s.age < 0.3)) continue;
+      const lift = t.legs ? LEGLIFT : 0;
+      if (t.shield > 0 && (t.id !== s.o || s.age > 0.5)) {
+        const dx = x - t.x, dy = y - (t.y - 46 - lift);
+        if (dx * dx + dy * dy < SHIELD_R * SHIELD_R) return t;
+      }
+      if (Math.abs(x - t.x) < BODY_W && y > t.y - BODY_H - lift && y < t.y + 4) return t;
+    }
+    return null;
+  }
+
+  _stepShot(s, dt) {
+    if (s.dead) return;
+    s.age += dt;
+    if (s.k === 'flamme') { this._stepFlame(s, dt); return; }
+    const T = this.terrain;
+    // Kräfte
+    if (s.mode === 0) {
+      s.vy += G * dt;
+      s.vx += this.wind * (s.k === 'sonne' ? 0.5 : 1) * dt;
+      for (const h of this.holes) {
+        const dx = h.x - s.x, dy = h.y - s.y, d = Math.sqrt(dx * dx + dy * dy) + 1;
+        if (d < 460 && s.k !== 'sonne') { const f = (1 - d / 460) * 2600 * dt; s.vx += (dx / d) * f; s.vy += (dy / d) * f; }
+        if (d < 26) { s.dead = true; return; }
+      }
+      if (s.k === 'nase' && s.age > 0.7) this._seek(s, dt);
+      if (s.k === 'regen' && s.vy > -10 && s.age > 0.35) {
+        s.dead = true; this.emit('split', Math.round(s.x), Math.round(s.y));
+        for (let i = 0; i < 7; i++) this._shot('tropfen', s.o, s.x, s.y, s.vx + (i - 3) * 46, s.vy - 90 + Math.abs(i - 3) * 22, { age: 0.4 });
+        return;
+      }
+    }
+    if (s.mode === 1) { this._roll(s, dt); return; }
+    if (s.mode === 2) { this._dig(s, dt); return; }
+    // Bewegung in kleinen Schritten, damit nichts durch dünne Grate fliegt
+    const v = Math.sqrt(s.vx * s.vx + s.vy * s.vy), steps = Math.max(1, Math.ceil((v * dt) / 7));
+    for (let i = 0; i < steps; i++) {
+      s.x += (s.vx * dt) / steps; s.y += (s.vy * dt) / steps;
+      const t = this._hitTower(s, s.x, s.y);
+      if (t) { if (s.k === 'portal' || s.k === 'wall') { s.x += s.x < t.x ? -34 : 34; } this._impact(s, t); return; }
+      if (s.x > -4 && s.x < this.W + 4 && s.y >= T.at(s.x)) { this._ground(s); return; }
+      if (s.y > this.water && s.y < this.water + 14 && !s.wet) { s.wet = true; this.emit('splash', Math.round(s.x), Math.round(this.water)); }
+    }
+    if (s.wet) { const k = Math.exp(-3.2 * dt); s.vx *= k; s.vy *= k; }
+    if (s.x < -700 || s.x > this.W + 700 || s.y > FLOOR + 80 || s.age > 16) s.dead = true;
+  }
+  _ground(s) {
+    const T = this.terrain, sl = T.slope(s.x);
+    if (s.k === 'hopser' && s.n < 4) {
+      s.n++; const y = T.at(s.x);
+      this.explode(s.x, y, 40 - s.n * 2, ITEMS.hopser.d, 'hopser', s.o);
+      const l = Math.sqrt(1 + sl * sl), nx = sl / l, ny = -1 / l, dot = s.vx * nx + s.vy * ny;
+      s.vx = (s.vx - 2 * dot * nx) * 0.72; s.vy = (s.vy - 2 * dot * ny) * 0.72;
+      s.vy = Math.min(s.vy, -190); s.y = y - 8; s.age = Math.max(s.age, 0.5);
+      return;
+    }
+    if (s.k === 'fass') { s.mode = 1; s.y = T.at(s.x) - 9; s.vx = clamp(s.vx * 0.55, -300, 300); s.age = Math.max(0.4, s.age); s.rt = 0; this.emit('bounce', Math.round(s.x), Math.round(s.y)); return; }
+    if (s.k === 'maulwurf') {
+      s.mode = 2; s.rt = 0; const v = Math.sqrt(s.vx * s.vx + s.vy * s.vy) || 1;
+      s.vx = (s.vx / v) * 250; s.vy = Math.max(0.35, s.vy / v) * 250; this.emit('dig', Math.round(s.x), Math.round(s.y)); return;
+    }
+    this._impact(s, null);
+  }
+  _roll(s, dt) {
+    const T = this.terrain; s.rt += dt;
+    s.vx += T.slope(s.x) * 520 * dt; s.vx *= 1 - 0.35 * dt; s.vx = clamp(s.vx, -420, 420);
+    s.x += s.vx * dt; s.y = T.at(s.x) - 9; s.vy = 0;
+    if (s.x < 4 || s.x > this.W - 4) { s.dead = true; return; }
+    const t = this._hitTower(s, s.x, s.y - 4);
+    if (t || s.rt > 4.5 || (s.rt > 0.6 && Math.abs(s.vx) < 14)) this._impact(s, t);
+  }
+  _dig(s, dt) {
+    s.rt += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 40 * dt;
+    if (s.y < this.terrain.at(s.x) - 6) { s.mode = 0; return; }
+    if (s.rt > 0.62 || s.y > FLOOR - 30) this._impact(s, null);
+  }
+  _seek(s, dt) {
+    let best = null, bd = 1e9;
+    for (const t of this.towers) if (t.alive && t.id !== s.o) { const d = Math.hypot(t.x - s.x, t.y - 46 - s.y); if (d < bd) { bd = d; best = t; } }
+    if (!best) return;
+    const v = 610, a = Math.atan2(s.vy, s.vx), g = Math.atan2(best.y - 50 - s.y, best.x - s.x);
+    let d = g - a; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
+    const na = a + clamp(d, -2.5 * dt, 2.5 * dt);
+    s.vx = Math.cos(na) * v; s.vy = Math.sin(na) * v;
+  }
+  _stepFlame(s, dt) {
+    const T = this.terrain;
+    if (s.age > s.life || s.y > this.water + 4) { s.dead = true; if (s.y > this.water) this.emit('hiss', Math.round(s.x)); return; }
+    if (s.mode === 0) {
+      s.vy += G * dt; s.x += s.vx * dt; s.y += s.vy * dt;
+      if (s.x < 2 || s.x > this.W - 2) { s.dead = true; return; }
+      const g = T.at(s.x); if (s.y >= g && s.vy > 0) { s.mode = 1; s.y = g; s.vx *= 0.35; }
+    } else {
+      s.vx += T.slope(s.x) * 300 * dt; s.vx *= 1 - 2.4 * dt; s.x = clamp(s.x + s.vx * dt, 2, this.W - 2);
+      const g = T.at(s.x); if (g - s.y > 14) { s.mode = 0; s.vy = 0; } else s.y = g;
+    }
+    for (const t of this.towers) if (t.alive && Math.abs(t.x - s.x) < 42 && s.y > t.y - 84 && s.y < t.y + 26) {
+      const near = t._burn || 0; t._burn = near + 1; if (near < 3) this.drip(t, 5.2, dt, s.o, 'feuer');
+    }
+  }
+  _stepHole(h, dt) {
+    h.t += dt; h.bite -= dt;
+    const k = Math.min(1, h.t / 0.5);
+    for (const t of this.towers) {
+      if (!t.alive) continue;
+      const dx = h.x - t.x, d = Math.hypot(dx, h.y - (t.y - 40));
+      if (d < 420) {
+        t.x = clamp(t.x + Math.sign(dx) * Math.min(Math.abs(dx), (1 - d / 420) * 150 * dt * k), 34, this.W - 34);
+        if (d < 130) this.drip(t, 13, dt, h.o, 'strudel');
+      }
+    }
+    if (h.bite <= 0) { h.bite = 0.28; this.op('c', Math.round(h.x), Math.round(h.y + 12), Math.round(30 + 26 * h.t)); }
+    if (h.t > 3) { h.dead = true; this.explode(h.x, h.y, ITEMS.strudel.r, ITEMS.strudel.d, 'strudel', h.o); }
+  }
+  _stepQuake(q, dt) {
+    q.r += 640 * dt;
+    for (const t of this.towers) {
+      if (!t.alive || q.hit.has(t.id) || t.id === q.o) continue;
+      const d = Math.abs(t.x - q.x);
+      if (d < q.r) {
+        q.hit.add(t.id); const f = 1 - d / 620; if (f <= 0 || t.air) continue;
+        t.air = true; t.fallFrom = t.y; t.vy = -(170 + 260 * f); t.vx = Math.sign(t.x - q.x) * 60 * f; t.y -= 2;
+        this.hurt(t, ITEMS.beben.d * (0.4 + 0.8 * f), q.o, 'beben');
+      }
+    }
+    if (q.r > 620) { q.dead = true; this.op('f', Math.round(q.x), 430); }
+  }
+  _stepPlane(p, dt) {
+    p.t += dt;
+    const at = p.x + p.dir * (p.t - 2.1) * 520, drop = p.x + p.dir * ((p.n - 3) * 62 - 150);
+    if (p.n < 7 && (at - drop) * p.dir >= 0) { p.n++; this._shot('paket', p.o, at, p.y + 14, p.dir * 160, 60, { age: 0.4 }); }
+    if (p.t > 6) p.dead = true;
+  }
+  _stepCrates(dt) {
+    if (this.live && !this.over && (this.crateT -= dt) < 0) {
+      this.crateT = 15 + this.rng() * 9;
+      if (this.crates.length < 3) {
+        const c = { id: this.nid++, x: 90 + this.rng() * (this.W - 180), y: -160, air: true };
+        this.crates.push(c); this.emit('crate', c.id);
+      }
+    }
+    for (const c of this.crates) {
+      const g = this.terrain.at(c.x);
+      if (c.air) { c.y += 88 * dt; c.x = clamp(c.x + this.wind * 0.35 * dt, 30, this.W - 30); if (c.y >= g) { c.y = g; c.air = false; } }
+      else if (c.y < g - 6) c.air = true; else c.y = g;
+      if (c.y > this.water + 20) { c.dead = true; this.emit('splash', Math.round(c.x), Math.round(this.water)); continue; }
+      for (const t of this.towers) if (t.alive && !c.dead && Math.abs(t.x - c.x) < 48 && Math.abs(t.y - c.y) < 90) this._loot(c, t.id);
+    }
+    for (const t of this.towers) t._burn = 0;
+    if (this.crates.some(c => c.dead)) this.crates = this.crates.filter(c => !c.dead);
+  }
+}
+
+/* Flugbahn vorausrechnen (Vorschau und KI): ruft fn(x,y,t) je Schritt, Abbruch bei true */
+function tracePath(x, y, vx, vy, wind, dt, max, fn) {
+  for (let t = 0; t < max; t += dt) {
+    vy += G * dt; vx += wind * dt; x += vx * dt; y += vy * dt;
+    if (fn(x, y, t)) return;
+  }
+}
