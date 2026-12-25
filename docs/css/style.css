@@ -122,7 +122,7 @@ kbd{font:800 15px "Alegreya Sans",sans-serif;background:var(--creme);color:var(-
 #feuer .knopf{transition:transform .08s;transform-origin:50% 50%}#feuer.an .knopf,#feuer.druck .knopf{transform:scale(.93)}
 #ring{stroke:var(--creme);stroke-width:4.5;stroke-dasharray:100;transform:rotate(-90deg);transform-origin:50% 50%;opacity:0}#feuer.laedt #ring{opacity:1}#feuer.laedt .kappe{fill:#8d5553}#feuer.laedt .glanz{opacity:.3}
 #marke{fill:var(--tinte);stroke:var(--creme);stroke-width:1.5;transform-origin:50% 50%;transition:transform .25s}
-#feuer span{position:relative}#feuer.druck span{font-size:34px}#feuer.weg{opacity:.45}#feuer.wartet span{animation:puls .5s ease-in-out infinite alternate}@keyframes puls{to{opacity:.45}}
+#feuer span{position:relative}#feuer.druck span{font-size:34px}#feuer .wende{fill:var(--tinte)}.tasten #feuer .wende,.spukt #feuer .wende{opacity:0}#feuer.weg{opacity:.45}#feuer.weg.druck span{font-size:.85em}#feuer.wartet span{animation:puls .5s ease-in-out infinite alternate}@keyframes puls{to{opacity:.45}}
 #sofort{--x:calc(158px + var(--se));position:absolute;bottom:calc(16px + var(--sb));display:flex;gap:8px}.jetzt{border-radius:50%;width:56px;border-color:var(--tinte);background:var(--email);box-shadow:inset 0 0 0 2px rgba(255,243,220,.4),0 4px 0 var(--tinte);pointer-events:auto}.jetzt:active{transform:translateY(3px)}.jetzt b{right:-3px;bottom:-3px}
 #beine{--x:calc(12px + var(--ss));position:absolute;bottom:calc(14px + var(--sb));display:grid;grid-template-columns:78px 78px;gap:8px 10px}
 #beine button{height:78px;border-radius:18px;border:3px solid var(--tinte);background:var(--email);box-shadow:inset 0 0 0 2px rgba(255,243,220,.4),0 5px 0 var(--email0),0 7px 0 var(--tinte);touch-action:none;position:relative}

@@ -47,8 +47,8 @@ Feuer halten lädt die Kraft, loslassen schießt. Die Reichweite wächst gleichm
 
 | | Handy | Laptop | Zu zweit: links | Zu zweit: rechts |
 |---|---|---|---|---|
-| Zielen | auf dem Bild ziehen, das Rohr zeigt zum Finger | Maus oder ← → | A D | ← → |
-| Feuer (halten) | roter Knopf, wegziehen bricht ab | Maustaste, Leertaste, Enter | Leertaste | Enter |
+| Zielen | auf dem Bild ziehen, das Rohr zeigt zum Finger; oder beim Feuerhalten nach links und rechts wischen | Maus oder ← → | A D | ← → |
+| Feuer (halten) | roter Knopf, weit nach oben ziehen bricht ab | Maustaste, Leertaste, Enter | Leertaste | Enter |
 | Waffe | über die Leiste wischen oder antippen | Mausrad, Q E, ↑ ↓, 1–9 | Q E, W S | O P, ↑ ↓ |
 | Laufen | ◀ ▶ | A D | Y X | Komma, Punkt |
 | Fein zielen | | Umschalt | Umschalt links | Umschalt rechts |

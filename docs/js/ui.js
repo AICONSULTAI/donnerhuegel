@@ -46,11 +46,20 @@ class UI {
     $('#rufe').append(...EMOTES.map((t, i) => el('button', { onclick: () => { $('#rufe').hidden = true; app.say(i); } }, t)));
     $('#drehen button').addEventListener('click', () => { Store.set('drehen', 1); this.resize(); });
 
-    // Finger weit vom Knopf wegziehen bricht den Schuss ab
-    const fire = $('#feuer'), off = e => { const r = fire.getBoundingClientRect(); return Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) > r.width * 1.25; }, up = (cancel, t) => { fire.classList.remove('an', 'weg'); app.release(app.seats[0], cancel, t); };
-    fire.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add('an'); app.press(app.seats[0], e.timeStamp); });
-    fire.addEventListener('pointermove', e => { if (fire.classList.contains('an')) fire.classList.toggle('weg', off(e)); });
-    fire.addEventListener('pointerup', e => up(off(e), e.timeStamp)); for (const n of ['pointercancel', 'lostpointercapture']) fire.addEventListener(n, () => up(true));
+    // Feuerknopf: halten lädt, dabei nach links und rechts wischen dreht das Rohr, weit nach oben ziehen bricht ab
+    const fire = $('#feuer'), off = e => { const r = fire.getBoundingClientRect(); return r.top + r.height / 2 - e.clientY > r.height * 1.25; }, up = (cancel, t) => { fire.classList.remove('an', 'weg'); app.release(app.seats[0], cancel, t); };
+    let wx = 0, wt = 0, wischt = false, spur = [];
+    // Langsam wischen dreht fein, schnell wischen grob. Am Bildschirmrand dreht es von selbst weiter, sonst wäre rechts nach einem Daumenbreit Schluss.
+    const wische = e => {
+      const s = app.seats[0]; if (!s?.held) return; let dx = e.clientX - wx; if (!wischt) { if (Math.abs(dx) < 9) return; wischt = true; dx -= Math.sign(dx) * 9; }
+      const v = Math.abs(dx) / clamp(e.timeStamp - wt, 4, 60); wx = e.clientX; wt = e.timeStamp; spur.push([wt, wx - dx, s.ang]); if (spur.length > 40) spur.shift();
+      app.dreh(s, -dx * (0.26 + Math.min(v, 1.6) * 0.5)); s.rand = wx > innerWidth - 20 ? -1 : wx < 20 ? 1 : 0;
+    };
+    // Beim Abheben rollt der Daumen ein paar Punkte weiter; dieses letzte Zittern zählt nicht
+    const ruhig = e => { const s = app.seats[0], q = s?.held && !s.rand && spur.find(q => q[0] > e.timeStamp - 70); if (q && Math.abs(wx - q[1]) < 7) s.ang = q[2]; };
+    fire.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add('an'); wx = e.clientX; wt = e.timeStamp; wischt = false; spur = []; app.press(app.seats[0], e.timeStamp); });
+    fire.addEventListener('pointermove', e => { if (!fire.classList.contains('an')) return; fire.classList.toggle('weg', off(e)); wische(e); });
+    fire.addEventListener('pointerup', e => { ruhig(e); up(off(e), e.timeStamp); }); for (const n of ['pointercancel', 'lostpointercapture']) fire.addEventListener(n, () => up(true));
     // Laufpfeile: Der Daumen darf darauf hin und her rutschen. Rutscht er über den Rand, wandert die Mitte mit, so kehrt man mit einem kleinen Ruck um.
     const beine = $('#beine'), pfeile = [...beine.querySelectorAll('button')]; let daumen = null, bx = 0, by = 0, br = 60;
     const geh = (w, h) => { const s = app.seats[0]; if (s) { s.walk = w; s.hub = h; } for (const b of pfeile) b.classList.toggle('an', b.dataset.geh ? +b.dataset.geh === w : +b.dataset.hub === h); };
@@ -162,7 +171,7 @@ class UI {
   help(back) {
     const K = a => Keys.of('solo', a), li = (id, t) => el('li', {}, Art.icon(id, 44), el('span', {}, t)), key = (t, ...k) => el('div', {}, el('span', {}, t), el('span', {}, k.flatMap((x, i) => [i ? ' ' : '', el('kbd', {}, x)])));
     this.dialog([el('h2', {}, 'So geht’s'), el('ul', { class: 'hilfe' },
-      li('kugel', TOUCH ? 'Alle schießen gleichzeitig. Zieh auf dem Bild: Das Rohr zeigt zu deinem Finger. Halte Feuer gedrückt: je länger, desto weiter. Loslassen schießt.' : 'Alle schießen gleichzeitig. Das Rohr zeigt zur Maus. Halte die Maustaste oder Feuer gedrückt: je länger, desto weiter. Loslassen schießt.'),
+      li('kugel', TOUCH ? 'Alle schießen gleichzeitig. Zieh auf dem Bild: Das Rohr zeigt zu deinem Finger. Halte Feuer gedrückt: je länger, desto weiter. Loslassen schießt. Wischst du beim Halten nach links oder rechts, dreht sich das Rohr mit. Weit nach oben ziehen bricht ab.' : 'Alle schießen gleichzeitig. Das Rohr zeigt zur Maus. Halte die Maustaste oder Feuer gedrückt: je länger, desto weiter. Loslassen schießt.'),
       li('nase', TOUCH ? 'Waffe wechseln: über die Leiste unten wischen oder eine Waffe antippen. Was in der Mitte steht, wird verschossen.' : 'Waffe wechseln: Mausrad drehen, Zahl drücken oder in der Leiste anklicken.'),
       li('beine', 'Mit Wanderbeinen läuft dein Turm eine Runde lang. Solange Dampf im Kessel ist, weichst du Kugeln einfach aus.'),
       li('feder', 'Sprungfeder und Portalkugel sind Geschosse, die dich selbst versetzen. Wer auf jemandem landet, plättet ihn.'),
@@ -303,8 +312,8 @@ class UI {
     $('#spulen').hidden = !raus || app.multi || !!m.cfg.geschichte; if (raus && !app.multi) { const x = app.src.speed > 1 ? 'Wieder normal' : 'Vorspulen'; if ($('#spulen').textContent !== x) $('#spulen').textContent = x; }
     if (t && !this.duo) {
       if (spukt) { const w = Math.round(t.steam / 2) * 2, b = $('#sofort .wind'); if (b && w !== this.puste) { this.puste = w; b.style.setProperty('--p', w + '%'); b.classList.toggle('leer', w < 100); } }
-      const o = t.cool > 0 ? Math.round((t.cool / t.coolMax) * 100) : 0, c = s.held ? s.c : 0, F = $('#feuer'), key = `${o}|${Math.round(c * 200)}|${s.mark.toFixed(2)}|${on}|${!!s.shot}|${s.held}|${s.zuend}`;
-      if (key !== this.gaugeV) { this.gaugeV = key; $('#ring').style.strokeDashoffset = o; $('#glut').style.strokeDasharray = `${c * 75} 200`; $('#glut').style.stroke = mix('#f4b41f', '#ff5a3c', c); $('#marke').style.transform = `rotate(${-135 + s.mark * 270}deg)`; F.classList.toggle('laedt', !s.zuend && (o > 0 || !(on || spukt))); F.classList.toggle('zuendet', !!s.zuend); F.classList.toggle('druck', s.held); F.classList.toggle('wartet', !!s.shot && !s.held); $('#feuer span').textContent = s.held ? String(Math.round(c * 100)) : s.zuend ? 'Bumm!' : s.shot ? 'Lädt' : spukt ? 'Bombe' : 'Feuer'; }
+      const o = t.cool > 0 ? Math.round((t.cool / t.coolMax) * 100) : 0, c = s.held ? s.c : 0, F = $('#feuer'), key = `${o}|${Math.round(c * 200)}|${s.mark.toFixed(2)}|${on}|${!!s.shot}|${s.held}|${s.zuend}|${F.classList.contains('weg')}`;
+      if (key !== this.gaugeV) { this.gaugeV = key; $('#ring').style.strokeDashoffset = o; $('#glut').style.strokeDasharray = `${c * 75} 200`; $('#glut').style.stroke = mix('#f4b41f', '#ff5a3c', c); $('#marke').style.transform = `rotate(${-135 + s.mark * 270}deg)`; F.classList.toggle('laedt', !s.zuend && (o > 0 || !(on || spukt))); F.classList.toggle('zuendet', !!s.zuend); F.classList.toggle('druck', s.held); F.classList.toggle('wartet', !!s.shot && !s.held); $('#feuer span').textContent = s.held ? (F.classList.contains('weg') ? 'Stopp' : String(Math.round(c * 100))) : s.zuend ? 'Bumm!' : s.shot ? 'Lädt' : spukt ? 'Bombe' : 'Feuer'; }
       if (t.legs) { $('#dampf i').style.width = t.steam + '%'; $('#dampf').classList.toggle('leer', t.steam < 18); }
     }
     this.tips(t, on, S);
@@ -333,6 +342,7 @@ class UI {
       if (now < (this.tipT || 0)) text = this.tipV;
       else if (this.tipStep === 0) { text = TOUCH ? 'Zieh auf dem Bild: Das Rohr zeigt zu deinem Finger.' : 'Das Rohr zeigt zur Maus.'; if (s.aimed > 25) next(1); }
       else if (this.tipStep === 1) { text = TOUCH ? 'Halte Feuer gedrückt: je länger, desto weiter. Loslassen schießt.' : `Maustaste oder ${K('fire')} halten: je länger, desto weiter. Loslassen schießt.`; if (s.shots) next(2); }
+      else if (TOUCH && this.tipStep >= 2 && !(this.drehTipp ??= Store.get('drehtipp', 0))) { text = 'Beim Feuerhalten links und rechts wischen dreht das Rohr.'; this.drehAb ??= s.shots; if (s.gedreht > 12 || s.shots > this.drehAb + 3) { this.drehTipp = 1; Store.set('drehtipp', 1); this.tipT = now + 700; } }
       else if (this.tipStep === 2 && many) { text = TOUCH ? 'Andere Waffe? Wisch über die Leiste unten.' : `Andere Waffe? ${this.model.welt ? 'Klick sie an oder drück' : 'Mausrad drehen oder'} ${K('prev')} und ${K('next')}.`; if (s.picks) next(3); }
       else if (this.tipStep >= 2 && this.tipStep < 4 && t.legs && !this.model.welt) { text = TOUCH ? 'Dein Turm hat Beine! Lauf mit den Pfeilen.' : `Dein Turm hat Beine! Lauf mit ${K('walkL')} und ${K('walkR')}.`; if (t.walking) { this.tipStep = 4; Store.set('tipps2', 4); } }
     }

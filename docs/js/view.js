@@ -553,7 +553,9 @@ class View {
     for (const q of S.shots) if (q.k !== 'flamme') { const [x, y] = this.toScreen(q.x, q.y); if (y < -4 && x > -30 && x < this.vw + 30) { const k = clamp(1 + y / 900, 0.45, 1), xx = clamp(x, 14, this.vw - 14), R = this.roster.get(q.o), yy = 60; c.fillStyle = R ? COLORS[R.color].c : '#fff'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(xx, yy - 11 * k); c.lineTo(xx + 9 * k, yy + 6 * k); c.lineTo(xx - 9 * k, yy + 6 * k); c.closePath(); c.fill(); c.stroke(); } }
     if (ui.dragging) for (const id of ui.meIds) {   // Winkel neben dem Turm, beim Laden die Kraft an der Spitze des Kegels
       const t = S.towers.find(q => q.id === id), a = ui.aim?.[id]; if (!t || !t.alive || !a) continue; const w = rad(a.ang), right = Math.cos(w) > 0, [x, y] = this.toScreen(t.x, this.rohr(t)), r = a.held ? BARREL * this.cam.s + 196 : 0, side = right ? (x < 110 ? 1 : -1) : x > this.vw - 110 ? -1 : 1;
-      const tx = a.held ? clamp(x + Math.cos(w) * r, 40, this.vw - 40) : x + side * 74, ty = a.held ? clamp(y - Math.sin(w) * r, 74, this.vh - 150) : y, f = a.held ? 30 : 21, s1 = a.held ? String(Math.round(a.c * 100)) : `${Math.round(right ? a.ang : 180 - a.ang)}°`; c.font = `800 ${f}px ${FONT}`; c.lineWidth = 6; c.strokeStyle = INK; c.strokeText(s1, tx, ty + f * 0.32); c.fillStyle = a.held && a.c >= 1 ? '#ff8f6b' : '#ffe9a8'; c.fillText(s1, tx, ty + f * 0.32);
+      const malen = (s1, tx, ty, f, col) => { c.font = `800 ${f}px ${FONT}`; c.lineWidth = 6; c.strokeStyle = INK; c.strokeText(s1, tx, ty + f * 0.32); c.fillStyle = col; c.fillText(s1, tx, ty + f * 0.32); };
+      if (!a.held || a.show > performance.now()) malen(`${Math.round(right ? a.ang : 180 - a.ang)}°`, x + side * 74, y, 21, '#ffe9a8');
+      if (a.held) malen(String(Math.round(a.c * 100)), clamp(x + Math.cos(w) * r, 40, this.vw - 40), clamp(y - Math.sin(w) * r, 74, this.vh - 150), 30, a.c >= 1 ? '#ff8f6b' : '#ffe9a8');
     }
   }
   _drawScreen(c) {
