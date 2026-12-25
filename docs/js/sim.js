@@ -11,10 +11,10 @@ const rad = d => (d * Math.PI) / 180;
 
 class Sim {
   /* bank: { take(pid,id):bool, damage(src,dst,n,cause), kill(src,dst,cause), loot(pid), geist(pid):bool, tanz(src,dst), huhn(pid), ufo(pid) }
-     regel, huehner, ufo, narr: siehe wirbel.js. players[i].plus/flink: Faktor für Leben und Ladezeit im kleineren Team */
-  constructor({ seed, W, style, players, bank, floodAt = 85, hp = LEBEN0, crates = true, wind0 = 0, regel = '', huehner = 0, ufo = false, narr = -1 }) {
+     regel, huehner, ufo, narr: siehe wirbel.js. story: { n: Zahl der Startplätze, platz: [Platz je Spieler, -1 = kommt erst später] }, siehe geschichte.js. players[i].plus/flink: Faktor für Leben und Ladezeit im kleineren Team */
+  constructor({ seed, W, style, players, bank, floodAt = 85, hp = LEBEN0, crates = true, wind0 = 0, regel = '', huehner = 0, ufo = false, narr = -1, story = null }) {
     this.W = W; this.bank = bank; this.out = [];
-    this.terrain = Terrain.generate(seed, W, players.length, style);
+    this.story = story; this.ziel = null; this.fokus = -1; this.terrain = Terrain.generate(seed, W, story ? story.n : players.length, style);
     this.rng = makeRng(seed ^ 0x5bd1e995);
     this.t = 0; this.live = false; this.over = false; this.winner = -1;
     this.water = WATER; this.floodAt = floodAt; this.flooding = false;
@@ -24,17 +24,18 @@ class Sim {
     this.nid = 1; this.hp = hp;
     this.regel = regel; this.g = G * schwere(regel); this.narr = narr; this.siegteam = 0;
     this.salven = []; this.nr = 0;   // jeder Schuss bekommt eine Nummer; was gerade passiert, zählt für die Nummer in nr
-    const order = this._shuffle([...players.keys()]);
+    const order = story ? story.platz : this._shuffle([...players.keys()]);
     this.towers = players.map((p, i) => {
-      const x = this.terrain.spawns[order[i]], e = p.equip || {};
+      const da = order[i] >= 0, x = da ? this.terrain.spawns[order[i]] : -600, e = p.equip || {}, gr = p.riese ? 1 : 0;
       const hp = Math.round(this.hp * (1 + (e.mauer ? ITEMS.mauer.hp : 0)) * (p.plus || 1));
       return {
         id: p.id, team: p.team || 0, x, y: this.terrain.foot(x, 22), vx: 0, vy: 0, air: false, fallFrom: 0, jump: false,
         ang: x < W / 2 ? 55 : 125, pow: 55, move: 0, hp, maxHp: hp, acc: 0, accSrc: -1, accT: 0,
         shield: 0, shieldT: 0, cool: 0, coolMax: 1, frozen: 0, weapon: 'kugel',
         legs: !!e.beine, scope: !!e.rohr, chute: !!e.schirm, tempo: (e.lader ? 0.66 : 1) * (p.flink || 1),
-        steam: 100, walking: false, alive: true, geist: false, rx: 0, lastHit: -1, lastHitT: -99, lastNr: 0,
-        gr: 0, grT: 0, tanz: 0, takt: 0, schritt: 1, ufo: false,
+        steam: 100, walking: false, alive: da, geist: false, rx: da ? 0 : -600, lastHit: -1, lastHitT: -99, lastNr: 0,
+        gr, grT: gr ? Infinity : 0, stamm: gr, tanz: 0, takt: 0, schritt: 1, ufo: false,
+        held: !!story && p.team === 1 && !p.fig, bau: 0, hilfe: false, beine: !!e.beine,
       };
     });
     this._wirbelStart(huehner, ufo);
@@ -311,7 +312,8 @@ class Sim {
     if (this.holes.some(s => s.dead)) this.holes = this.holes.filter(s => !s.dead);
     if (this.quakes.some(s => s.dead)) this.quakes = this.quakes.filter(s => !s.dead);
     if (this.planes.some(s => s.dead)) this.planes = this.planes.filter(s => !s.dead);
-    if (this.live && !this.over) {
+    if (this.live && !this.over && this.story) this.bank.lage(this, dt);
+    else if (this.live && !this.over) {
       const a = this.alive(), seiten = new Set(a.map(t => t.team || -1 - t.id));
       if (seiten.size <= 1) { const b = a.sort((p, q) => q.hp - p.hp)[0]; this.over = true; this.winner = b ? b.id : -1; this.siegteam = b ? b.team : 0; }
     }
@@ -325,7 +327,7 @@ class Sim {
     if (t.shieldT > 0 && (t.shieldT -= dt) <= 0) { t.shield = 0; this.emit('shield', t.id, 0); }
     t.accT += dt;
     if (t.accT > 0.35) { t.accT = 0; if (t.acc >= 1) { const n = Math.floor(t.acc); t.acc -= n; this.nr = t.accNr || 0; this.hurt(t, n, t.accSrc, t.accCause); this.nr = 0; if (!t.alive) return; } }
-    t.walking = false; if (t.gr && (t.grT -= dt) <= 0) { t.gr = 0; this.emit('gross', t.id, 0); }
+    t.walking = false; if (t.gr && (t.grT -= dt) <= 0) { t.gr = t.stamm; if (t.gr) t.grT = Infinity; this.emit('gross', t.id, t.gr); }
     if (t.tanz > 0) this._tanzen(t, dt);
     if (t.ufo) { t.steam = Math.min(100, t.steam + 9 * dt); return; }   // hängt am UFO, das bewegt ihn
     if (t.air) {

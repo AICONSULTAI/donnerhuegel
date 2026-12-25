@@ -6,7 +6,7 @@ class HostSource {
   attach(link) { this.net = new HostNet(link, this.match); }
   update(dt) { for (let i = 0; i < this.speed; i++) this.match.tick(dt); this.net && this.net.tick(dt); }
   take() { const q = this.q; this.q = []; return q; }
-  state() { const s = this.match.sim; return s && { towers: s.towers, shots: s.shots, crates: s.crates, huehner: s.huehner, ufo: s.ufo, wind: s.wind, water: s.water, ts: this.match.paused ? 0 : this.match.tempo * this.speed, phase: this.match.phase }; }
+  state() { const s = this.match.sim; return s && { towers: s.towers, shots: s.shots, crates: s.crates, huehner: s.huehner, ufo: s.ufo, ziel: s.ziel, wind: s.wind, water: s.water, ts: this.match.paused ? 0 : this.match.tempo * this.speed, phase: this.match.phase }; }
   input(pid, i) { this.match.input(pid, i); }
   cmd(pid, ...a) { this.match.cmd(pid, ...a); }
   close() { this.net && this.net.close(); }
@@ -31,7 +31,7 @@ class App {
   constructor() {
     this.audio = new Sound(); this.view = new View($('#buehne'), this.audio); this.model = new Model(); this.film = new Film();
     this.me = { name: pick(HUMAN_NAMES), color: (Math.random() * COLORS.length) | 0, design: (Math.random() * DESIGNS.length) | 0, ...Store.get('ich', {}) };
-    this.opts = { cpu: 3, level: 0, hp: LEBEN0, rounds: 5, biome: 'zufall', teams: 0, wirbel: 1, ...Store.get('opts', {}) }; this.opts.raum = { cpu: 1, level: 1, hp: LEBEN0, rounds: 5, biome: 'zufall', teams: 0, wirbel: 1, ...this.opts.raum };
+    this.opts = { cpu: 3, level: 0, hp: LEBEN0, rounds: 5, biome: 'zufall', teams: 0, wirbel: 1, ...Store.get('opts', {}) }; this.opts.raum = { cpu: 1, level: 1, hp: LEBEN0, rounds: 5, biome: 'zufall', teams: 0, wirbel: 1, ...this.opts.raum }; this.opts.buch = { k: 1, level: 1, ...this.opts.buch };
     this.me.uid = this._uid(); this.uids = [this.me.uid]; this.seats = []; this.dead = new Set(); this.keys = new Set(); this.zielT = 0; this.wahl = { tempo: 1, links: false, vib: true, ...Store.get('wahl', {}) }; this.watch = false; this.code = ''; this.shareUrl = ''; this.shareHint = '';
     this.ui = new UI(this); this.view.onHurt = n => this.buzz(clamp(n * 3, 20, 120));
     this._input(); this.demo(); this.ui.show('titel');
@@ -74,11 +74,19 @@ class App {
     Store.del('save'); const o = this.opts, m = new Match({ ...o, raum: undefined, duo: true, cpu: Math.min(o.cpu, 4) }), src = new HostSource(m), b = this.me.uid + 'b'; this._begin(src, false, true, [this.me.uid, b]);
     m.addPlayer({ ...this.me }); m.addPlayer({ uid: b, name: 'Gegenüber', design: (this.me.design + 2) % DESIGNS.length }); m.start();
   }
+  /* Das Abenteuer: allein mit Computerhelfer oder zu zweit an einer Tastatur */
+  _buchCfg(multi) { const b = this.opts.buch; return { geschichte: 1, kapitel: b.k, level: b.level, teams: 3, wirbel: 0, cpu: 0, hp: LEBEN0, rounds: KAPITEL_N, multi }; }
+  startStory(duo) {
+    const m = new Match(this._buchCfg(false)), src = new HostSource(m), b = this.me.uid + 'b'; this._begin(src, false, true, duo ? [this.me.uid, b] : [this.me.uid]); m.addPlayer({ ...this.me }); if (duo) m.addPlayer({ uid: b, name: HELFER[0], design: (this.me.design + 2) % DESIGNS.length }); m.start();
+  }
+  setBuch(k, v) { this.opts.buch[k] = v; Store.set('opts', this.opts); if (this.multi && this.isHost && this.phase === 'lobby') this.src.match.setCfg({ [k === 'k' ? 'kapitel' : k]: v }); }
+  /* im Raum zwischen Schlacht und Abenteuer wechseln */
+  setModus(on) { const m = this.src.match, n = m.players.filter(p => p.ai < 0).length; if (on && n > 2) { this.ui.toast(n === 3 && !this.watch ? 'Das Abenteuer ist für zwei. Stell dieses Gerät auf „zeigt nur das Bild“, dann spielen die anderen beiden.' : 'Das Abenteuer ist für zwei. Im Raum sind schon mehr.', 6000); return; } m.setCfg(on ? this._buchCfg(true) : { ...this.opts.raum, geschichte: 0 }); }
   resume() {
     const s = Store.get('save', null); if (!s) return; const uids = [this.me.uid, this.me.uid + 'b']; let i = 0; for (const p of s.players) if (p.ai < 0) p.uid = uids[i++];
     const m = Match.load(s), src = new HostSource(m); this._begin(src, false, true, uids.slice(0, i)); src.fresh = true; this.view.handle(['roster', m.rosterRows()]); m.resumeShop();
   }
-  again() { if (this.multi) this.src.match.reset(); else if (this.uids.length > 1) this.startDuo(); else this.startSolo(); }
+  again() { if (this.multi) this.src.match.reset(); else if (this.model.cfg.geschichte) { this.home(); this.ui.buch(); } else if (this.uids.length > 1) this.startDuo(); else this.startSolo(); }
   pause(on) { if (this.src?.match && !this.multi) this.src.match.paused = on; }
   _hidden() {
     const h = document.hidden; if (this.src?.match) { if (h) { this.src.match.paused = true; this.src.net?.flush(); } else { this.src.match.paused = !this.multi && this.ui.blocked; this.src.net?.flush(); } }
@@ -90,11 +98,11 @@ class App {
   home() { this.ui.close(); this.src?.close(); this.src = null; this.multi = false; this.isHost = false; this.phase = ''; this.seats = []; this.watch = false; this.code = ''; this.model = new Model(); this.film = new Film(); this.view.regie = null; if (location.hash) history.replaceState(null, '', location.pathname + location.search); this.demo(); this.ui.show('titel'); this.resize(); }
 
   /* ----------------------------------------------------- Mit Freunden --- */
-  async openRoom() {
-    if (this.busy) return; this.busy = true; this.audio.unlock(); let code = newCode(); const b = $('#btnRaum'), old = b.textContent; b.textContent = 'Raum wird geöffnet …'; b.disabled = true;
+  async openRoom(buch) {
+    if (this.busy) return; this.busy = true; this.audio.unlock(); let code = newCode(); const b = $(buch ? '#btnStory' : '#btnRaum'), old = b.textContent; b.textContent = 'Raum wird geöffnet …'; b.disabled = true;
     try {
       let link; try { link = await openLink(code, true); } catch (e) { if (!e.taken) throw e; link = await openLink(code = newCode(), true); }
-      const m = new Match({ ...this.opts.raum, multi: true }), src = new HostSource(m); this._begin(src, true, true, [this.me.uid]); this.code = code; await this._share(); m.addPlayer(this.me); m.fillBots(); src.attach(link); link.onDown = t => this.lost(t);
+      const m = new Match(buch ? this._buchCfg(true) : { ...this.opts.raum, multi: true }), src = new HostSource(m); this._begin(src, true, true, [this.me.uid]); this.code = code; await this._share(); m.addPlayer(this.me); m.fillBots(); src.attach(link); link.onDown = t => this.lost(t);
       this.phase = 'lobby'; m.emit('cfg', m._cfg()); this.ui.lobby(); this._whoami();
     } catch (e) { this.ui.toast(e.message, 7000); } finally { this.busy = false; b.textContent = old; b.disabled = false; }
   }
@@ -118,7 +126,7 @@ class App {
   }
   _hash() { const m = location.hash.match(/^#spiel-([a-z]{4})$/i); if (m && cleanCode(m[1]) !== this.code) { $('#code').value = cleanCode(m[1]); this.join(m[1]); } }
   setRoom(k, v) { this.opts.raum[k] = v; Store.set('opts', this.opts); this.src.match.setCfg({ [k]: v }); }
-  setWatch(on) { this.watch = on; const m = this.src.match, p = m.players.find(q => q.uid === this.me.uid); if (on && p) m.removePlayer(p.id); else if (!on && !p) { if (m.players.length >= 6) m.players.splice(m.players.findLastIndex(q => q.ai >= 0), 1); m.addPlayer(this.me); } m.fillBots(); }
+  setWatch(on) { this.watch = on; const m = this.src.match, p = m.players.find(q => q.uid === this.me.uid); if (m.cfg.geschichte && !on && !p) { const h = m._springtEin(this.me.uid, this.me.name, ''); if (!h) { this.watch = true; this.ui.toast('Zwei Helden sind schon dabei.'); return; } m.setProfile(h.id, this.me.name, this.me.color, this.me.design); m._inv(h); return; } if (on && p) m.removePlayer(p.id); else if (!on && !p) { if (m.players.length >= 6) m.players.splice(m.players.findLastIndex(q => q.ai >= 0), 1); m.addPlayer(this.me); } m.fillBots(); }
   startRoom() { if (this.src.match.players.length > 1) this.src.match.start(); }
   lost(text) { if (this.gone) return; this.gone = true; const t = text; this.home(); this.ui.stop(t); this.gone = false; }
 
@@ -207,29 +215,34 @@ class App {
     const isMine = id => this.seats.some(s => s.pid === id);
     switch (ev[0]) {
       case 'sync': this.dead = new Set((ev[1].x || []).map(x => x[0])); this._seats(); for (const s of this.seats) s.init = true; if (ev[1].ro) this.film.start(ev[1].ro, ev[1].h, ev[1].x); this.enter(m.phase); if (ev[1].fl && ev[1].live) ui.floodT = performance.now() + ev[1].fl * 1000; break;
-      case 'roster': this._seats(); if (this.phase === 'lobby') ui.lobby(); else if (this.phase === 'battle') ui.chips(); else if (this.phase === 'shop') { ui.stand(); ui.shopPaint(); } break;
+      case 'roster': this._seats(); if (this.phase === 'lobby') ui.lobby(); else if (this.phase === 'battle') ui.chips(); else if (this.phase === 'shop') { ui.stand(); ui.shopPaint(); } else if (this.phase === 'szene') ui.szeneWarten(); break;
       case 'cfg': if (this.phase === 'lobby') ui.lobby(); break;
+      case 'szene': this._merke(); break;
       case 'inv': if (this.phase === 'battle' && isMine(ev[1])) ui.arms(); else if (this.phase === 'shop' && isMine(ev[1])) { ui.shopPaint(); this._save(); } break;
       case 'amm': { const s = this.seats.find(q => q.pid === ev[1]); if (s) { if (ev[3] <= 0 && s.weapon === ev[2]) s.weapon = 'kugel'; ui.arms(); } break; }
+      case 'auf': this.dead.delete(ev[1]); if (this.phase !== 'battle') break; ui.chips(); for (const s of this.seats) if (s.pid === ev[1]) { s.init = true; ui.say('Wieder da!', '', 1100, true); this.buzz(60); } break;
+      case 'wumms': this.buzz(120); ui.wummsKennt = true; break;
       case 'round': this.film.start(ev); this.dead.clear(); if (this.src.speed) this.src.speed = 1; for (const s of this.seats) s.init = true; break;
       case 'phase': this.enter(ev[1]); break;
-      case 'go': ui.say('Feuer frei!', '', 900); this.audio.play(m.regel === 'huehner' ? 'hahn' : 'go'); ui.floodT = performance.now() + ev[1] * 1000; { const k = m.player(m.krone); if (k) ui.toast(isMine(k.id) ? `Du trägst die Krone. Wer dich abschießt, kriegt ${KOPFGELD} Taler Kopfgeld.` : `Kopfgeld: ${KOPFGELD} Taler und ein Extrastern für den Abschuss von ${k.name}.`, 4200); } break;
+      case 'go': ui.say('Feuer frei!', '', 900); ui.goT = performance.now(); this.audio.play(m.regel === 'huehner' ? 'hahn' : 'go'); ui.floodT = performance.now() + ev[1] * 1000; { const k = m.player(m.krone); if (k) ui.toast(isMine(k.id) ? `Du trägst die Krone. Wer dich abschießt, kriegt ${KOPFGELD} Taler Kopfgeld.` : `Kopfgeld: ${KOPFGELD} Taler und ein Extrastern für den Abschuss von ${k.name}.`, 4200); } break;
       case 'hut': if (isMine(ev[1])) ui.toast('Du hast dir die Krone geholt! Jetzt wollen alle dein Kopfgeld.', 3200); break;
-      case 'ufo': ui.say('Ein UFO!', `Hol es runter: ${UFO.taler} Taler.`, 1900, true); break;
+      case 'ufo': ui.say('Ein UFO!', m.cfg.geschichte ? 'Schießt es ab!' : `Hol es runter: ${UFO.taler} Taler.`, 1900, true); break;
       case 'strahl': if (isMine(ev[1])) { ui.say('Entführt!', 'Festhalten.', 1600, true); this.buzz(90); } break;
       case 'ufoweg': { const p = m.player(ev[1]); if (p) ui.toast(isMine(p.id) ? `UFO abgeschossen! +${UFO.taler} Taler` : `${p.name} holt das UFO vom Himmel.`, 2600); break; }
       case 'gross': if (isMine(ev[1]) && ev[2]) ui.toast(ev[2] === 1 ? 'Riesenpilz! Du steckst mehr ein und haust härter zu.' : 'Zwergenpilz! Du bist flink und kaum zu treffen.', 2800); break;
       case 'flood': ui.floodT = 0; $('#uhr').textContent = 'Die Flut steigt'; $('#uhr').classList.add('flut'); ui.say('Die Flut steigt!', 'Ab nach oben.', 1800, true); break;
-      case 'die': { this.dead.add(ev[1]); ui.chips(); const k = m.player(ev[2]), d = m.player(ev[1]), eigen = k && d && k !== d && k.team > 0 && k.team === d.team; if (isMine(ev[2]) && ev[1] !== ev[2] && !isMine(ev[1])) { if (eigen) ui.say('Ups!', `${d.name} war in deinem Team.`, 1900, true); else ui.say('Volltreffer!', `${d?.name || 'Gegner'} ist Schutt.`, 1500, true); this.buzz(60); } else if (isMine(ev[1])) ui.say('Autsch!', `${ev[3] === 'wasser' ? 'Dein Turm ist baden gegangen.' : ev[3] === 'huhn' ? `${k && k.id !== ev[1] ? k.name + ' hat dich mit einem Huhn' : 'Ein Huhn hat dich'} erwischt.` : ev[3] === 'meteor' ? 'Ein Meteorit hat dich erwischt.' : eigen ? `${k.name} aus deinem Team war’s.` : k && k.id !== ev[1] ? `${ev[3] === 'spuk' ? 'Der Geist von ' : ''}${k.name} hat dich erwischt.` : k ? 'Das warst du selbst.' : 'Das war Pech.'} Jetzt spukst du!`, 2600, true); break; }
-      case 'end': { const w = m.player(ev[1]), T = m.last.team, mine = T ? this.seats.some(s => m.player(s.pid)?.team === T) : w && isMine(w.id); m.lastRows = Object.fromEntries(ev[2].map(r => [r[0], r])); const r = this.seats.length === 1 && m.lastRows[this.seats[0].pid]; if (this.src.speed) this.src.speed = 1; ui.floodT = 0; $('#uhr').textContent = ''; setTimeout(() => { if (this.phase === 'battle' && m.last) { const stand = m.cfg.teams ? `${teamName(m.cfg.teams, 1)} ${m.punkte[1]} : ${m.punkte[2]} ${teamName(m.cfg.teams, 2)}` : ''; ui.shout(T ? `Team ${teamName(m.cfg.teams, T)} gewinnt!` : !w ? 'Alle Schutt!' : mine && this.seats.length === 1 ? 'Runde gewonnen!' : `${w.name} gewinnt!`, [stand, r ? `+${taler(r[3])} Taler für dich` : ''].filter(Boolean).join(' · '), true); this.audio.play(mine || !this.seats.length ? 'win' : 'lose'); } }, 1100); break; }
+      case 'die': { this.dead.add(ev[1]); ui.chips(); const k = m.player(ev[2]), d = m.player(ev[1]), eigen = k && d && k !== d && k.team > 0 && k.team === d.team; if (m.cfg.geschichte && d && !d.fig && (!isMine(ev[1]) || this.seats.length > 1)) { ui.say(`${d.name} liegt am Boden!`, 'Stell dich daneben, dann geht der Aufbau schneller.', 2400, true); this.buzz(60); } else if (isMine(ev[2]) && ev[1] !== ev[2] && !isMine(ev[1])) { if (eigen) ui.say('Ups!', `${d.name} war in deinem Team.`, 1900, true); else ui.say('Volltreffer!', `${d?.name || 'Gegner'} ist Schutt.`, 1500, true); this.buzz(60); } else if (isMine(ev[1])) ui.say('Autsch!', `${ev[3] === 'wasser' ? 'Dein Turm ist baden gegangen.' : ev[3] === 'huhn' ? `${k && k.id !== ev[1] ? k.name + ' hat dich mit einem Huhn' : 'Ein Huhn hat dich'} erwischt.` : ev[3] === 'meteor' ? 'Ein Meteorit hat dich erwischt.' : eigen ? `${k.name} aus deinem Team war’s.` : k && k.id !== ev[1] ? `${ev[3] === 'spuk' ? 'Der Geist von ' : ''}${k.name} hat dich erwischt.` : k ? 'Das warst du selbst.' : 'Das war Pech.'} ${m.cfg.geschichte ? 'Gleich stehst du wieder.' : 'Jetzt spukst du!'}`, 2600, true); break; }
+      case 'end': { const w = m.player(ev[1]), T = m.last.team, mine = T ? this.seats.some(s => m.player(s.pid)?.team === T) : w && isMine(w.id); m.lastRows = Object.fromEntries(ev[2].map(r => [r[0], r])); const r = this.seats.length === 1 && m.lastRows[this.seats[0].pid]; if (this.src.speed) this.src.speed = 1; ui.floodT = 0; $('#uhr').textContent = ''; setTimeout(() => { if (this.phase === 'battle' && m.last && m.cfg.geschichte) { ui.shout(T === 1 ? 'Geschafft!' : 'Oh nein!', this.seats.length ? `+${taler(ev[2][0]?.[3] || 0)} Taler für jeden` : '', true); this.audio.play(T === 1 ? 'win' : 'lose'); } else if (this.phase === 'battle' && m.last) { const stand = m.cfg.teams ? `${teamName(m.cfg.teams, 1)} ${m.punkte[1]} : ${m.punkte[2]} ${teamName(m.cfg.teams, 2)}` : ''; ui.shout(T ? `Team ${teamName(m.cfg.teams, T)} gewinnt!` : !w ? 'Alle Schutt!' : mine && this.seats.length === 1 ? 'Runde gewonnen!' : `${w.name} gewinnt!`, [stand, r ? `+${taler(r[3])} Taler für dich` : ''].filter(Boolean).join(' · '), true); this.audio.play(mine || !this.seats.length ? 'win' : 'lose'); } }, 1100); break; }
     }
   }
   enter(phase) {
-    this.phase = phase; const ui = this.ui; if (phase !== 'schuss') this.film.ende(this.view);
-    if (phase === 'lobby') ui.lobby(); else if (phase === 'battle') { if (this.multi) ui.close(); this.bg = null; ui.battle(); } else if (phase === 'schuss') { if (this.multi) ui.close(); ui.schuss(this.model.schuss, !this.bg && this.film.los(this.view, this.model.schuss)); } else if (phase === 'shop') { ui.shop(); this._save(); } else if (phase === 'final') { if (!this.multi) Store.del('save'); if (this.model.final) ui.final(); }
+    this.phase = phase; const ui = this.ui; if (phase !== 'schuss') { this.film.ende(this.view); this.view.regie = null; }
+    if (phase === 'lobby') ui.lobby(); else if (phase === 'battle') { if (this.multi) ui.close(); this.bg = null; ui.battle(); } else if (phase === 'schuss') { if (this.multi) ui.close(); ui.schuss(this.model.schuss, !this.bg && this.film.los(this.view, this.model.schuss)); } else if (phase === 'szene') { if (this.multi) ui.close(); if (this.model.szene) { this._merke(); ui.szene(this.model.szene); } } else if (phase === 'shop') { ui.shop(); this._save(); } else if (phase === 'final') { if (!this.multi && !this.model.cfg.geschichte) Store.del('save'); if (this.model.final) ui.final(); }
     if (phase === 'lobby' && !this.bg) this.demo(); this.resize();
   }
-  _save() { if (this.src?.match && !this.multi && this.phase === 'shop') Store.set('save', this.src.match.save()); }
+  /* geschaffte Kapitel merkt sich jedes Gerät, das mitgespielt hat */
+  _merke() { const z = this.model.szene; if (z?.[0] === 'nach' && this.seats.length) Lesezeichen.merke(z[1], z[2]); }
+  _save() { if (this.src?.match && !this.multi && !this.model.cfg.geschichte && this.phase === 'shop') Store.set('save', this.src.match.save()); }
 
   frame(t) {
     const dt = clamp((t - this.last) / 1000, 0.001, 0.1), now = performance.now(); this.last = t; let S = null; this.audio.quiet = !!this.bg;
@@ -243,8 +256,8 @@ class App {
     if (!S || !S.towers) return; const battle = this.phase === 'battle' && !this.bg, aim = {}; let show = false; if (battle && this.model.live && this.ui.floodT) this.ui.floodT -= dt * 1000 * ((S.ts ?? 1) - 1);   // Pause, Zeitlupe und Zeitraffer gelten auch für die Uhr
     this.towers = battle ? S.towers : null; if (this.finger && this.seats[0] && !this.ui.blocked) this.aimAt(this.seats[0], ...this.finger);   // auch wenn sich Bild oder Turm bewegen
     if (battle) for (const s of this.seats) { this._seatFrame(s, S, dt, now); if (this.model.live || this.model.phaseEnd) aim[s.pid] = s; if (s.held || s.show > now) show = true; }
-    this.view.frame(this.src?.match?.paused ? 0.0001 : dt, S, { meIds: battle ? this.seats.map(s => s.pid) : [], aim: battle && !this.model.last ? aim : null, dragging: show, still: now < this.zielT, art: this.bg ? 0 : this.model.cfg.teams || 0, plain: !!this.bg || this.phase === 'final' || this.phase === 'shop' });
-    if (battle) this.ui.frame(S); else if (this.phase === 'shop') this.ui.shopFrame();
+    this.view.frame(this.src?.match?.paused ? 0.0001 : dt, S, { meIds: battle ? this.seats.map(s => s.pid) : [], aim: battle && !this.model.last ? aim : null, dragging: show, still: now < this.zielT, art: this.bg ? 0 : this.model.cfg.teams || 0, plain: !!this.bg || this.phase === 'final' || this.phase === 'shop' || this.phase === 'szene', redet: this.ui.redet() });
+    if (battle) this.ui.frame(S); else if (this.phase === 'szene' && !this.bg) this.ui.szeneFrame(S, dt); else if (this.phase === 'shop') this.ui.shopFrame();
   }
 }
 

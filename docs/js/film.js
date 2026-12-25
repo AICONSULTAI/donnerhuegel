@@ -3,8 +3,8 @@
    Nach der Runde nennt der Gastgeber nur die Nummer des besten Schusses. Die Wiederholung entsteht hier, ohne neue Daten.
    Wer mittendrin dazukam und den Schuss nicht gesehen hat, bekommt nur den Text. */
 
-const STUMM = new Set(['', 'roster', 'inv', 'amm', 'phase', 'cfg', 'end', 'go', 'sync', 'round', 'flood', 'final', 'schuss', 'crate']);
-const TURMFELDER = ['id', 'x', 'y', 'ang', 'pow', 'hp', 'maxHp', 'shield', 'cool', 'coolMax', 'alive', 'geist', 'air', 'jump', 'legs', 'chute', 'walking', 'frozen', 'steam', 'vx', 'gr', 'tanz', 'ufo'];
+const STUMM = new Set(['', 'roster', 'inv', 'amm', 'phase', 'cfg', 'end', 'go', 'sync', 'round', 'flood', 'final', 'schuss', 'crate', 'szene']);
+const TURMFELDER = ['id', 'x', 'y', 'ang', 'pow', 'hp', 'maxHp', 'shield', 'cool', 'coolMax', 'alive', 'geist', 'air', 'jump', 'legs', 'chute', 'walking', 'frozen', 'steam', 'vx', 'gr', 'tanz', 'ufo', 'bau', 'hilfe'];
 
 class Film {
   constructor() { this.start(null); }
@@ -12,7 +12,7 @@ class Film {
   /* t: Uhr der Simulation, falls vorhanden; sonst wird mitgezählt */
   uhr(t, dt) { if (this.lauf) return; this.t = t ?? this.t + dt; }
   luecke() { if (!this.lauf) this.luecken.push(this.t); }
-  ereignis(ev, rx) { if (!this.rund || this.lauf || STUMM.has(ev[0])) return; this.evs.push([this.t, ev]); if (ev[0] === 'die' && rx) this.tote.push([this.t, ev[1], rx]); }
+  ereignis(ev, rx) { if (!this.rund || this.lauf || STUMM.has(ev[0])) return; this.evs.push([this.t, ev]); if (ev[0] === 'die' && rx) this.tote.push([this.t, ev[1], rx]); else if (ev[0] === 'auf') this.tote.push([this.t, ev[1], 0]); }
   bild(S) {
     if (!this.rund || this.lauf) return; const l = this.bilder.at(-1); if (l && this.t - l.t < 0.05) return;
     this.bilder.push({ t: this.t, w: S.wind, n: S.water, T: S.towers.map(t => { const o = {}; for (const f of TURMFELDER) o[f] = t[f]; return o; }), G: S.shots.map(s => [s.id, s.k, s.o, s.x, s.y, s.vx, s.vy]), K: S.crates.map(k => ({ id: k.id, x: k.x, y: k.y, air: k.air, art: k.art })), H: S.huehner.map(h => ({ id: h.id, x: h.x, y: h.y, st: h.st, dir: h.dir })), U: S.ufo && { x: S.ufo.x, y: S.ufo.y, st: S.ufo.st, ziel: S.ufo.ziel } });
@@ -20,15 +20,15 @@ class Film {
 
   /* Wiederholung einlegen. Liefert false, wenn der Schuss nicht auf dem Film ist. */
   los(view, b) {
-    const e = b && this.rund && this.evs.find(([, ev]) => (ev[0] === 'fire' && ev[7] === b.nr) || ((ev[0] === 'spuk' || ev[0] === 'huhn') && ev[4] === b.nr)); if (!e || this.bilder.length < 3) return false;
+    const e = b && this.rund && this.evs.find(([, ev]) => (ev[0] === 'fire' && ev[7] === b.nr) || (['spuk', 'huhn', 'wumms'].includes(ev[0]) && ev[4] === b.nr)); if (!e || this.bilder.length < 3) return false;
     const t0 = e[0], von = Math.max(t0 - 0.4, this.bilder[0].t); if (this.luecken.some(t => t > von && t < t0 + b.flug + 1)) return false;
     this.lauf = { b, huhn: e[1][0] === 'huhn' ? e[1][1] : -1, t0, t: von, i: 0, plan: regie(b.flug), mein: new Set(), alt: new Set(this._zustand(von).shots.map(s => s.id)) };
     view.newRound(this.rund, this.packed); this._spulen(view, von); view.regie = { x: b.x, y: b.y, z: 1 }; this._kamera(view, this._zustand(von)); return true;
   }
   /* Gelände und Ruinen still bis zum Zeitpunkt nachziehen */
   _spulen(view, bis) {
-    const L = this.lauf; for (; L.i < this.evs.length && this.evs[L.i][0] < bis; L.i++) { const ev = this.evs[L.i][1]; if (ev[0] === 'op') view.terrain.apply(ev.slice(1)); else if (ev[0] === 'hut') { view.krone = ev[1]; view.narr = ev[2]; } }
-    for (const [t, id, x] of this.tote) if (t < bis) { const v = view._v(id); v.dead = true; v.rx = x; } view.ruhe(this._zustand(Math.min(bis, this.bilder.at(-1).t)).water);
+    const L = this.lauf; for (; L.i < this.evs.length && this.evs[L.i][0] < bis; L.i++) { const ev = this.evs[L.i][1]; if (ev[0] === 'op') view.terrain.apply(ev.slice(1)); else if (ev[0] === 'hut') { view.krone = ev[1]; view.narr = ev[2]; } else if (ev[0] === 'wetter') view.wetter(ev[1]); }
+    for (const [t, id, x] of this.tote) if (t < bis) { const v = view._v(id); v.dead = !!x; v.rx = x; } view.ruhe(this._zustand(Math.min(bis, this.bilder.at(-1).t)).water);
   }
   vor(view, dt) {
     const L = this.lauf, u = L.t - L.t0, v = (L.plan.find(p => u < p[1]) || L.plan.at(-1))[2]; L.t = Math.min(L.t + dt * v, this.bilder.at(-1).t);

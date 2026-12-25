@@ -52,6 +52,7 @@ class Bot {
   _pickTarget(sim, me) {
     const foes = sim.foes(me);
     if (!foes.length) return null;
+    const gemeinsam = me.held && foes.find(t => t.id === sim.fokus); if (gemeinsam && Math.random() < 0.7) return gemeinsam;   // Doppelwumms geht nur zu zweit
     // nicht alle auf einen: wen schon andere aufs Korn nehmen, der ist weniger interessant
     const crowd = t => sim.towers.filter(o => o.alive && o !== me && o.goal === t.id).length;
     const cur = foes.find(t => t.id === this.target);
@@ -64,8 +65,8 @@ class Bot {
 
   _plan(sim, me, inv) {
     const t = this._pickTarget(sim, me); if (!t) return null;
-    if (sim.ufo && sim.ufo.st < 4 && Math.random() < 0.2) {   // ein UFO, das muss man versuchen
-      const u = sim.ufo, s = this._solve(sim, me, u.x + u.vx * 0.6, u.y, 1); if (s && s.miss < 60) return { id: 'kugel', ang: clamp(s.ang + (Math.random() - 0.5) * this.L.err, -30, 210), pow: clamp(s.pow + (Math.random() - 0.5) * this.L.perr, 14, 100) };
+    const beute = sim.beute(me); if (beute) {   // ein UFO, das muss man versuchen
+      const s = this._solve(sim, me, beute.x, beute.y, 1); if (s && s.miss < 60) return { id: 'kugel', ang: clamp(s.ang + (Math.random() - 0.5) * this.L.err, -30, 210), pow: clamp(s.pow + (Math.random() - 0.5) * this.L.perr, 14, 100) };
     }
     if (t.id !== this.target || Math.abs(sim.wind - this.lastWind) > 14) this.err = Math.max(this.err, t.id !== this.target ? 1.1 : 0.7);
     this.target = me.goal = t.id; this.lastWind = sim.wind;

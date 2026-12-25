@@ -5,6 +5,7 @@
 - allein gegen 1 bis 5 Computertürme in drei Stärken
 - bis zu 6 Leute auf Handys und Laptops, bunt gemischt, über Raumcode oder QR-Code
 - zu zweit an einer Tastatur
+- Abenteuer „Der geklaute Donner“: fünf Kapitel für zwei Helden, mit Raumcode, an einer Tastatur oder allein mit Computerhelfer Krümel
 - jeder gegen jeden, zwei Teams oder alle Menschen gegen die Computer; Unterzahl bekommt mehr Leben und lädt schneller
 - verrückte Runden: Mondschwere, Meteoritenregen, Nebelsuppe, Orkan, Flummi-Runde, Hühnerhof. Wie oft, stellt man selbst ein
 - explosive Hühner, ein UFO, das Türme entführt, Riesen- und Zwergenpilze, eine Discokugel mit Tanzzwang, Kopfgeld auf die Krone
@@ -52,6 +53,8 @@ Feuer halten lädt die Kraft, loslassen schießt. Die Reichweite wächst gleichm
 | Fein zielen | | Umschalt | Umschalt links | Umschalt rechts |
 | Kuppel / Flickzeug | antippen | F / R | C / V | K / L |
 
+Im Abenteuer gilt dieselbe Steuerung. Fällt ein Held um, baut er sich in 20 Sekunden wieder auf; steht der andere daneben, geht es zweieinhalbmal so schnell. Treffen beide kurz nacheinander denselben Schurken, macht es Doppelwumms. Erst wenn beide gleichzeitig liegen, geht das Kapitel von vorn los. Welche Kapitel offen sind, merkt sich jeder Browser selbst.
+
 Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder im Pausenmenü) umlegen, je zwei pro Aktion. Dort stehen auch Lautstärke, Musik (ab Werk aus), Ladetempo, Vibration und die Anordnung für Linkshänder. Alles bleibt im Browser gespeichert.
 
 ## Aufbau
@@ -62,9 +65,11 @@ Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder
 | `wirbel.js` | alles Verrückte in der Schlacht: Hühner, UFO, Pilze, Disco, Meteoriten |
 | `items.js` | alle Waffen mit Preisen, Schaden und Texten, dazu Sonderregeln und Teams |
 | `ai.js`, `match.js` | Computergegner, Runden, Geld, Laden |
+| `geschichte.js` | das Abenteuer: Drehbuch, Aufgaben, Wiederaufbau, Doppelwumms, Endgegner |
 | `net.js` | Mehrspieler: Direktverbindung, WebSocket oder Claude-Raum |
 | `view.js`, `art.js`, `biomes.js`, `audio.js` | Bild und Ton |
 | `wirbelbild.js` | zeichnet das Verrückte: Hühner, UFO, Hüte, Disco, Nebel, Orkan, Mond |
+| `geschichtebild.js`, `buch.js` | das Abenteuer im Bild: Kostüme, Baustelle, Blitze; Kapitelwahl, Szenen, Sterne |
 | `film.js` | filmt die Runde auf jedem Gerät mit und zeigt den Schuss der Runde |
 | `ui.js`, `main.js` | Bedienung und Ablauf |
 | `tasten.js` | Tastenbelegung: Vorgaben, eigene Tasten, Beschriftung |
@@ -91,7 +96,7 @@ npm test
 npm run test:browser
 ```
 
-Der Browsertest braucht Playwright und spielt mit einem Laptop und zwei Handys über alle Verbindungswege.
+Der Browsertest braucht Playwright und spielt mit einem Laptop und zwei Handys über alle Verbindungswege. Einzelne Teile laufen mit `node tests/browser.test.mjs <teil>`, zum Beispiel `geschichte`; die Liste steht oben in der Datei.
 
 ## Fremde Bestandteile
 

@@ -13,7 +13,7 @@ class View {
     this.cam = { x: 875, y: 600, s: 0.5 }; this.shake = 0; this.t = 0; this.q = 1; this.slowFrames = 0;
     this.biome = 'wiese'; this.B = BIOMES.wiese; this.W = 1750; this.terrain = null;
     this.parts = []; this.vs = new Map(); this.trails = new Map(); this.ghosts = new Map(); this.roster = new Map();
-    this.weather = []; this.quakes = []; this.beams = []; this.planes = []; this.portals = []; this.holes = new Map(); this.discos = []; this.regel = ''; this.krone = this.narr = -1; this.g = G; this.sicht = null;
+    this.weather = []; this.quakes = []; this.beams = []; this.planes = []; this.portals = []; this.holes = new Map(); this.discos = []; this.blitze = []; this.regel = ''; this.krone = this.narr = -1; this.g = G; this.sicht = null;
     this.flash = 0; this.hurt = 0; this.focus = null; this.inset = 0; this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.resize();
   }
@@ -34,7 +34,7 @@ class View {
 
   /* ------------------------------------------------ Rundenbeginn --- */
   newRound(ev, packed) {
-    const [, , seed, biome, style, W, n, regel, krone, narr] = ev; this.regel = regel || ''; this.g = G * schwere(this.regel); this.krone = krone ?? -1; this.narr = narr ?? -1; this.discos = []; this.sicht = null; this.blitzT = 5;
+    const [, , seed, biome, style, W, n, regel, krone, narr] = ev; this.regel = regel || ''; this.g = G * schwere(this.regel); this.krone = krone ?? -1; this.narr = narr ?? -1; this.discos = []; this.blitze = []; this.sicht = null; this.blitzT = 5;
     this.seed = seed; this.biome = biome; this.B = BIOMES[biome]; this.W = W;
     const T = this.terrain = Terrain.generate(seed, W, n, style);
     this.h0 = Float32Array.from(T.h); this.cov = new Float32Array(T.n).fill(1); this.burn = new Float32Array(T.n);
@@ -201,7 +201,7 @@ class View {
   handle(ev) {
     const A = this.audio, px = x => clamp(x / this.W, 0, 1);
     switch (ev[0]) {
-      case 'roster': for (const r of ev[1]) this.roster.set(r[0], { name: r[2], color: r[3], design: r[4], ai: r[5], conn: r[6], team: r[12] || 0 }); break;
+      case 'roster': for (const r of ev[1]) this.roster.set(r[0], { name: r[2], color: r[3], design: r[4], ai: r[5], conn: r[6], team: r[12] || 0, fig: r[13] || '' }); break;
       case 'round': this.newRound(ev); break;
       case 'sync': { const s = ev[1]; this.handle(['roster', s.r]); if (s.ro) { this.newRound(s.ro, s.h); for (const [id, x] of s.x) { const v = this._v(id); v.dead = true; v.rx = x; } } break; }
       case 'op': if (this.terrain) { this.terrain.apply(ev.slice(1)); this.paths = null; this._killTrees(); } break;
@@ -250,7 +250,8 @@ class View {
       case 'loot': { const [, , id, what, x, y] = ev; for (let i = 0; i < 16; i++) { const a = rand(TAU), v = rand(60, 260); this._p({ k: 'star', x, y: y - 14, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, s: rand(3, 8), life: rand(0.5, 1.1), c: pick(['#ffe27a', '#ffffff', '#ffb03a']), g: 200 }); } if (id >= 0) { const R = this.roster.get(id); this.text(x, y - 40, what, R ? mix(COLORS[R.color].c, '#ffffff', 0.55) : '#fff', 24, 2.2); A.play('loot', { x: px(x) }); } break; }
       case 'crate': A.play('crate', {}); break;
       case 'huhn': case 'boing': case 'ufo': case 'strahl': case 'plumps': case 'ufoau': case 'ufoweg': case 'disco': case 'gross': case 'hut': this._wirbelEv(ev, px); break;
-      case 'say': { const v = this._v(ev[1]); v.say = EMOTES[ev[2]] || ''; v.sayT = 2.4; A.play('voice', { x: v.last ? px(v.last.x) : 0.5, pitch: ev[1], hoch: [1, 0.55, 1.9][v.gr || 0] }); break; }
+      case 'auf': case 'sag': case 'wumms': case 'wetter': this._buchEv(ev, px); break;
+      case 'say': { const v = this._v(ev[1]); v.say = EMOTES[ev[2]] || ''; v.sayT = v.sayD = 2.4; A.play('voice', { x: v.last ? px(v.last.x) : 0.5, pitch: ev[1], hoch: [1, 0.55, 1.9][v.gr || 0] }); break; }
       case 'flood': A.play('horn', {}); break;
       case 'spuk': { const v = this._v(ev[1]); v.buh = 1; A.play('spuk', { x: px(ev[2]), pitch: ev[1] }); for (let i = 0; i < 7; i++) this._p({ k: 'puff', x: ev[2] + rand(-16, 16), y: ev[3] + rand(-4, 12), vx: rand(-60, 60), vy: rand(-20, 60), r0: 5, r1: rand(12, 22), life: rand(0.35, 0.7), cols: GEIST, a: 0.7, drag: 3 }); break; }
       case 'wind': {
@@ -275,7 +276,7 @@ class View {
     this._drawTrees(c); for (const h of this.holes.values()) this._drawHole(c, h); this._drawDiscos(c, fd); if (S.ufo) this._drawStrahl(c, S.ufo);
     for (const t of S.towers) this._drawTower(c, t, ui, fd);
     this._drawTerrain(c); for (const h of S.huehner || []) this._drawHuhn(c, h, fd); this._drawCrates(c, S); this._drawAim(c, S, ui); this._drawShots(c, S, fd); this._drawFx(c, false); this._drawWater(c); this._drawFx(c, true);
-    for (const t of S.towers) this._drawOverTower(c, t, ui); for (const t of S.towers) if (t.geist && !t.alive) this._drawGeist(c, t, ui, fd); this._drawPlanes(c); if (S.ufo) this._drawUfo(c, S.ufo, fd);
+    for (const t of S.towers) this._drawOverTower(c, t, ui); for (const t of S.towers) if (t.geist && !t.alive) this._drawGeist(c, t, ui, fd); this._drawPlanes(c); if (S.ufo) this._drawUfo(c, S.ufo, fd); this._drawBlitze(c, dt);
     c.setTransform(d, 0, 0, d, 0, 0); this._drawWeather(c, fd); this._drawRegel(c, S, ui, fd); this._drawLabels(c, S, ui); this._drawScreen(c);
     // bei Dauer-Ruckeln Auflösung senken
     const ms = performance.now() - t0; this.slowFrames = lerp(this.slowFrames, dt > 0.042 || ms > 17 ? 1 : 0, 0.02); if (this.slowFrames > 0.65 && this.dpr > 0.95 && this.t > 4) { this.q -= 0.2; this.slowFrames = 0; this.resize(); }
@@ -369,24 +370,24 @@ class View {
   _drawTower(c, t, ui, dt) {
     const R = this.roster.get(t.id) || { color: 0, design: 0 }, v = this._v(t.id), col = COLORS[R.color].c, B = this.B, mine = ui.meIds.includes(t.id), aim = mine && ui.aim?.[t.id];
     const px = v.last ? v.last.x : t.x; v.last = { x: t.x, y: t.y }; if (v.hp < 0) v.hp = t.hp; v.hp = damp(v.hp, t.hp, 5, dt || 0.001);
-    if (!t.alive) { if (!v.rx) { v.rx = t.x; } this._ruin(c, v, col); if (Math.random() < dt * 3) this._p({ k: 'puff', x: v.rx + rand(-10, 10), y: this.topAt(v.rx) - 14, vx: 0, vy: -36, r0: 6, r1: rand(16, 26), life: rand(1, 2), cols: ['#6b5a6a', '#544658'], drag: 0.6, a: 0.5 }); return; }
+    if (!t.alive) { if (!v.rx) { v.rx = t.x; } this._ruin(c, v, col); if (t.bau > 0) this._drawBau(c, t, dt); if (Math.random() < dt * 3) this._p({ k: 'puff', x: v.rx + rand(-10, 10), y: this.topAt(v.rx) - 14, vx: 0, vy: -36, r0: 6, r1: rand(16, 26), life: rand(1, 2), cols: ['#6b5a6a', '#544658'], drag: 0.6, a: 0.5 }); return; }
     const ang = aim ? aim.ang : t.ang; v.ang = v.ang === undefined ? ang : aim ? ang : damp(v.ang, ang, 18, dt); v.recoil = Math.max(0, v.recoil - dt * 3.6); v.squash = Math.max(0, v.squash - dt * 3); v.hurtT = Math.max(0, v.hurtT - dt); v.pain = Math.max(0, v.pain - dt); v.sayT = Math.max(0, v.sayT - dt); v.sh = Math.max(0, v.sh - dt * 2.4); v.ice = t.frozen ? 1 : Math.max(0, v.ice - dt * 3);
     const goal = t.air ? 0 : clamp(Math.atan2(this.terrain.at(t.x + 20) - this.terrain.at(t.x - 20), 40) * 0.55, -0.3, 0.3); v.tilt = damp(v.tilt, goal + (t.air ? clamp(t.vx || 0, -300, 300) * 0.0008 : 0), 9, dt); v.lift = damp(v.lift, t.legs ? LEGLIFT : 0, 7, dt);
     // Blick: auf anfliegende Kugeln, sonst in Zielrichtung
     let lx = Math.cos(rad(v.ang)), ly = -Math.sin(rad(v.ang)) * 0.8, scared = 0; for (const s of this.S.shots) { if (s.o === t.id && s.k !== 'hopser') continue; const dx = s.x - t.x, dy = s.y - (t.y - 50), d = Math.hypot(dx, dy); if (d < 420 && s.k !== 'flamme') { lx = dx / d; ly = dy / d; if (d < 240) scared = 1; } }
     v.look = damp(v.look, lx, 10, dt); v.lookY = damp(v.lookY, ly, 10, dt); v.blink -= dt; if (v.blink < 0) v.blink = rand(1.5, 5); const blink = v.blink < 0.11 ? 1 : 0; v.lid = damp(v.lid, Math.max(blink, v.pain > 0.3 ? 0.62 : 0, t.hp < t.maxHp * 0.3 ? 0.3 : 0), 26, dt); v.brow = damp(v.brow, scared || v.pain > 0 ? -0.75 : t.hp < t.maxHp * 0.35 ? 0.9 : 0.42, 9, dt);
-    const walking = Math.abs(t.x - px) > 0.05 && !t.air && t.legs; if (walking) v.gait += Math.abs(t.x - px) * 0.075; const bob = walking ? Math.abs(Math.sin(v.gait * 1.6)) * 5 : 0;
+    if (ui.redet === t.id) v.squash = Math.max(v.squash, 0.5 + 0.4 * Math.sin(this.t * 17)); const walking = Math.abs(t.x - px) > 0.05 && !t.air && t.legs; if (walking) v.gait += Math.abs(t.x - px) * 0.075; const bob = walking ? Math.abs(Math.sin(v.gait * 1.6)) * 5 : 0;
     // Pilze wirken mit Schwung: der Turm schießt übers Ziel hinaus und federt zurück
     v.gr = t.gr || 0; const zg = WUCHS[v.gr][0], h = Math.min(dt, 0.033); v.kv = (v.kv || 0) + ((zg - (v.k ?? 1)) * 170 - (v.kv || 0) * 10) * h; v.k = clamp((v.k ?? 1) + v.kv * h, 0.3, 2.2); if (this.regie && Math.abs(v.k - zg) > 0.6) v.k = zg;
     const takt = t.tanz > 0 && !t.frozen ? this.ft * (TAU / 0.96) + t.id : null;
     c.save(); c.translate(t.x, t.y + 3); c.scale(v.k, v.k);
     if (v.lift > 1) this._legs(c, t, v, walking, dt, col);
-    c.translate(0, -v.lift - bob); c.rotate(v.tilt + (walking ? Math.sin(v.gait * 1.6) * 0.05 : 0) + (takt !== null ? Math.sin(takt) * 0.2 : 0) + (t.ufo ? Math.sin(this.ft * 6) * 0.16 : 0)); const sq = Math.sin(v.squash * Math.PI) * 0.22 + v.recoil * v.recoil * 0.04 + (takt !== null ? Math.abs(Math.cos(takt)) * 0.13 : 0); c.scale(1 + sq * 0.7, 1 - sq); if (v.hurtT > 0) c.translate(Math.sin(this.t * 70) * 3.4 * v.hurtT, 0);
+    c.translate(0, -v.lift - bob); c.rotate(v.tilt + (R.fig === 'franz' ? 0.13 : 0) + (walking ? Math.sin(v.gait * 1.6) * 0.05 : 0) + (takt !== null ? Math.sin(takt) * 0.2 : 0) + (t.ufo ? Math.sin(this.ft * 6) * 0.16 : 0)); const sq = Math.sin(v.squash * Math.PI) * 0.22 + v.recoil * v.recoil * 0.04 + (takt !== null ? Math.abs(Math.cos(takt)) * 0.13 : 0); c.scale(1 + sq * 0.7, 1 - sq); if (v.hurtT > 0) c.translate(Math.sin(this.t * 70) * 3.4 * v.hurtT, 0);
     if (t.air && t.chute && !t.jump && !t.ufo && !(t.tanz > 0)) this._chute(c, col);
-    const f = Art.flagTop[R.design], stage = t.hp < t.maxHp * 0.34 ? 2 : t.hp < t.maxHp * 0.68 ? 1 : 0; const hut = this.krone === t.id ? 'krone' : this.narr === t.id ? 'narr' : ''; if (stage < 2 && !hut) Art.flag(c, f[0], f[1], R.team ? TEAMS[R.team].c : col, this.ft + t.id, this.wind || 0);
+    const f = Art.flagTop[R.design], stage = t.hp < t.maxHp * 0.34 ? 2 : t.hp < t.maxHp * 0.68 ? 1 : 0; const hut = this.krone === t.id ? 'krone' : this.narr === t.id ? 'narr' : ''; if (stage < 2 && !hut && !KOSTHOCH[R.fig]) Art.flag(c, f[0], f[1], R.team ? TEAMS[R.team].c : col, this.ft + t.id, this.wind || 0);
     c.drawImage(Art.tower(R.design, R.color, stage, this.biome, this.res), -75, -172, 150, 190);
     if (B.night) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.4 * B.night; c.drawImage(Art.glow('#ffcf6a'), -60, -97, 120, 120); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
-    Art.face(c, { look: v.look, lookY: v.lookY, lid: v.lid, brow: v.brow, scared: scared || t.ufo, night: B.night > 0.4 }, col); Art.cannon(c, takt !== null ? v.ang + Math.sin(takt * 2) * 15 : v.ang, col, B, v.recoil, Math.cos(rad(v.ang))); if (hut) Art.hut(c, hut, R.design, this.ft);
+    Art.face(c, { look: v.look, lookY: v.lookY, lid: v.lid, brow: v.brow, scared: scared || t.ufo, night: B.night > 0.4 }, col); Art.cannon(c, takt !== null ? v.ang + Math.sin(takt * 2) * 15 : v.ang, col, B, v.recoil, Math.cos(rad(v.ang))); if (hut) Art.hut(c, hut, R.design, this.ft); else if (R.fig) Art.kostuem(c, R.fig, R.design, this.ft);
     if (takt !== null) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.5; c.drawImage(Art.glow(DISCOLICHT[((this.ft * 4) | 0) % 5]), -80, -130, 160, 160); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; if (Math.random() < dt * 5) this._p({ k: 'note', x: t.x + rand(-30, 30), y: t.y - 100 * v.k, vx: rand(-20, 20), vy: rand(-90, -50), s: rand(8, 13), rot: rand(-0.3, 0.3), life: rand(0.9, 1.6), c: pick(DISCOLICHT), vorn: true }); }
     if (t.cool > 0.03) { c.strokeStyle = 'rgba(255,246,220,.9)'; c.lineWidth = 3.6; c.lineCap = 'round'; c.beginPath(); c.arc(0, -PIVOT, 19, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - t.cool / t.coolMax)); c.stroke(); }
     if (v.hurtT > 0.38) { c.globalAlpha = 0.55; c.globalCompositeOperation = 'lighter'; c.drawImage(Art.tower(R.design, R.color, stage, this.biome, this.res), -75, -172, 150, 190); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
@@ -527,7 +528,7 @@ class View {
   _drawLabels(c, S, ui) {
     if (ui.plain) return; const s = this.cam.s; c.textAlign = 'center'; c.lineJoin = 'round';
     for (const t of S.towers) {
-      const geist = !t.alive; if (geist && !t.geist) continue; if (this.sicht && !this._sieht(t.x, t.y - 46)) continue; const v = this._v(t.id), R = this.roster.get(t.id); if (!R) continue; const mine = ui.meIds.includes(t.id), [x, y0] = this.toScreen(t.x, t.y), hut = !geist && (this.krone === t.id || this.narr === t.id), top = y0 - (geist ? 92 : ([104, 152, 142, 132, 108, 108][R.design] + 16 + v.lift + (hut ? HUTHOCH[R.design] : 0)) * (v.k || 1)) * s, w = clamp(66 * s, 40, 78), h = clamp(9 * s, 5, 9), y = Math.max(top - h, 34);
+      const geist = !t.alive; if (geist && t.bau > 0) this._bauSchild(c, t); if (geist && !t.geist) continue; if (this.sicht && !this._sieht(t.x, t.y - 46)) continue; const v = this._v(t.id), R = this.roster.get(t.id); if (!R) continue; const mine = ui.meIds.includes(t.id), [x, y0] = this.toScreen(t.x, t.y), hut = !geist && (this.krone === t.id || this.narr === t.id), top = y0 - (geist ? 92 : ([104, 152, 142, 132, 108, 108][R.design] + 16 + v.lift + (hut ? HUTHOCH[R.design] : geist ? 0 : KOSTHOCH[R.fig] || 0)) * (v.k || 1)) * s, w = clamp(66 * s, 40, 78), h = clamp(9 * s, 5, 9), y = Math.max(top - h, 34);
       if (geist && (x < 4 || x > this.vw - 4)) continue;
       if (x < 4 || x > this.vw - 4) { const e = x < 4; c.fillStyle = COLORS[R.color].c; c.strokeStyle = INK; c.lineWidth = 2; const ey = clamp(y0 - 40, 90, this.vh - 150), ex = e ? 8 : this.vw - 8, d = e ? 1 : -1; c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex + d * 14, ey - 10); c.lineTo(ex + d * 14, ey + 10); c.closePath(); c.fill(); c.stroke(); continue; }
       if (!geist) { c.fillStyle = R.team ? TEAMS[R.team].c : rgba(INK, 0.82); c.beginPath(); c.roundRect(x - w / 2 - 2, y - 2, w + 4, h + 4, (h + 4) / 2); c.fill(); const k = sat(v.hp / t.maxHp), k2 = sat(t.hp / t.maxHp); c.fillStyle = '#fff1d6'; c.beginPath(); c.roundRect(x - w / 2, y, Math.max(h, w * k), h, h / 2); c.fill(); c.fillStyle = k2 > 0.34 ? COLORS[R.color].c : Math.sin(this.t * 10) > 0 ? '#ff5a43' : '#ffb03a'; c.beginPath(); c.roundRect(x - w / 2, y, Math.max(h, w * k2), h, h / 2); c.fill();
@@ -535,7 +536,7 @@ class View {
       const fs = clamp(15 * s + 5, 11, 15); c.font = `${mine ? 800 : 700} ${fs}px ${FONT}`; c.lineWidth = 3.4; c.strokeStyle = rgba(INK, 0.75); c.strokeText(R.name, x, y - 6); c.fillStyle = mine ? '#ffe9a8' : R.team ? mix(TEAMS[R.team].c, '#ffffff', 0.62) : '#ffffff'; c.fillText(R.name, x, y - 6);
       if (R.team) { c.save(); c.translate(x - c.measureText(R.name).width / 2 - fs * 0.85, y - 6 - fs * 0.33); Art.teamMarke(c, ui.art, R.team, fs * 0.6); c.restore(); }
       if (mine) { const b = Math.sin(this.t * 4) * 2.5, yy = y - 11 - fs; c.fillStyle = COLORS[R.color].c; c.strokeStyle = '#fff6e0'; c.lineWidth = 1.8; c.beginPath(); c.moveTo(x - 7, yy - 9 + b); c.lineTo(x + 7, yy - 9 + b); c.lineTo(x, yy + b); c.closePath(); c.fill(); c.stroke(); }
-      if (v.sayT > 0) { const a = Math.min(1, v.sayT * 4, (2.4 - v.sayT) * 8), f = clamp(16 * s + 6, 13, 18); c.font = `800 ${f}px ${FONT}`; const tw = c.measureText(v.say).width + 20, bx = clamp(x, tw / 2 + 6, this.vw - tw / 2 - 6), by = Math.max(54, y - fs - 34); c.save(); c.translate(bx, by); c.scale(a, a); c.fillStyle = '#fffaf0'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.roundRect(-tw / 2, -f, tw, f * 1.75, 9); c.fill(); c.stroke(); c.beginPath(); c.moveTo(-6, f * 0.74); c.lineTo(clamp(x - bx, -tw / 3, tw / 3), f * 1.35); c.lineTo(7, f * 0.74); c.fill(); c.fillStyle = INK; c.fillText(v.say, 0, f * 0.24); c.restore(); }
+      if (v.sayT > 0) { const a = Math.min(1, v.sayT * 4, ((v.sayD || 2.4) - v.sayT) * 8), f = clamp(16 * s + 6, 13, 18); c.font = `800 ${f}px ${FONT}`; const tw = c.measureText(v.say).width + 20, bx = clamp(x, tw / 2 + 6, this.vw - tw / 2 - 6), by = Math.max(54, y - fs - 34); c.save(); c.translate(bx, by); c.scale(a, a); c.fillStyle = '#fffaf0'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.roundRect(-tw / 2, -f, tw, f * 1.75, 9); c.fill(); c.stroke(); c.beginPath(); c.moveTo(-6, f * 0.74); c.lineTo(clamp(x - bx, -tw / 3, tw / 3), f * 1.35); c.lineTo(7, f * 0.74); c.fill(); c.fillStyle = INK; c.fillText(v.say, 0, f * 0.24); c.restore(); }
     }
     for (const q of S.shots) if (q.k !== 'flamme') { const [x, y] = this.toScreen(q.x, q.y); if (y < -4 && x > -30 && x < this.vw + 30) { const k = clamp(1 + y / 900, 0.45, 1), xx = clamp(x, 14, this.vw - 14), R = this.roster.get(q.o), yy = 60; c.fillStyle = R ? COLORS[R.color].c : '#fff'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(xx, yy - 11 * k); c.lineTo(xx + 9 * k, yy + 6 * k); c.lineTo(xx - 9 * k, yy + 6 * k); c.closePath(); c.fill(); c.stroke(); } }
     if (ui.dragging) for (const id of ui.meIds) {   // Winkel neben dem Turm, beim Laden die Kraft an der Spitze des Kegels

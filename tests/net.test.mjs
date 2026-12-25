@@ -3,8 +3,8 @@
 import fs from 'node:fs'; import vm from 'node:vm'; import assert from 'node:assert/strict';
 const dir = new URL('../docs/js/', import.meta.url); let clock = 1000;
 const ctx = vm.createContext({ console, TextEncoder, performance: { now: () => clock }, document: { hidden: false }, window: {}, location: { protocol: 'file:', hostname: '' }, setTimeout: () => 0, structuredClone, btoa, atob });
-vm.runInContext(['util', 'items', 'terrain', 'sim', 'wirbel', 'ai', 'match', 'net'].map(f => fs.readFileSync(new URL(f + '.js', dir), 'utf8').replace("'use strict';", '')).join('\n') + '\nObject.assign(globalThis,{Match,Model,Terrain,HostNet,ClientNet,bytes,ITEM_IDS,FIREABLE});', ctx);
-const { Match, Model, Terrain, HostNet, ClientNet, ITEM_IDS, FIREABLE } = ctx;
+vm.runInContext(['util', 'items', 'terrain', 'sim', 'wirbel', 'ai', 'match', 'geschichte', 'net'].map(f => fs.readFileSync(new URL(f + '.js', dir), 'utf8').replace("'use strict';", '')).join('\n') + '\nObject.assign(globalThis,{Match,Model,Terrain,HostNet,ClientNet,bytes,ITEM_IDS,FIREABLE,KAPITEL});', ctx);
+const { Match, Model, Terrain, HostNet, ClientNet, ITEM_IDS, FIREABLE, KAPITEL } = ctx;
 
 function run({ limit, loss, humans, rounds, seconds, teams = 0 }) {
   const gesehen = {}; let partien = 0;
@@ -37,4 +37,27 @@ for (const [n, o] of [['Claude-Raum, 5 % Verlust', { limit: 3900, loss: 0.05, hu
   m.addPlayer({ uid: 'host0000', name: 'Gastgeber', color: 0, design: 0 }); m.fillBots(); m.start(); for (let i = 0; i < 60; i++) { clock += 16; m.tick(1 / 60); net.tick(1 / 60); }
   assert.ok(sent.length > 3 && !sent.at(-1).bye); net.close(); m.paused = true; net.flush(); for (let i = 0; i < 60; i++) { clock += 16; net.tick(1 / 60); } net.close();
   assert.equal(sent.filter(o => o.bye).length, 1); assert.equal(sent.at(-1).bye, 1, 'nach dem Abschied kam noch ein Paket'); console.log('ok  Abschied bleibt das letzte Paket');
+}
+
+/* Abenteuer im Raum: Gastgeber und ein Freund sind die Helden, ein Dritter schaut zu, beide mit Paketverlust.
+   Der Freund kommt erst mitten im ersten Kapitel dazu und hat zwischendurch Funklöcher. */
+{
+  const nodes = new Map(), wire = [], da = {}; let net, groesste = 0, fertig = 0, checks = 0; const loss = 0.12, link = id => { const L = { id, limit: 3900, delay: 150, onState() {}, onLeave() {}, close() {}, send(o) { const s = JSON.stringify(o); groesste = Math.max(groesste, Buffer.byteLength(s)); for (const k of nodes.keys()) if (k !== id && Math.random() > loss && !nodes.get(k).off && !L.off) wire.push([clock + 20 + Math.random() * 90, k, id, s]); } }; nodes.set(id, L); return L; };
+  const m = new Match({ geschichte: 1, kapitel: 1, level: 0, teams: 3, wirbel: 0, cpu: 0, multi: true }, ev => net.event(ev)); net = new HostNet(link('gastgeber'), m); m.addPlayer({ uid: 'host0000', name: 'Gastgeber', color: 0, design: 0 }); m.fillBots(); assert.equal(m.players.length, 2); assert.ok(m.players[1].ai >= 0);
+  const cs = [9, 11].map((at, i) => ({ at, i, uid: 'freund0' + i })), zahl = k => { da[k] = (da[k] || 0) + 1; }; let finale = null;
+  for (let f = 0; f < 60 * 420 && fertig < 1; f++) {
+    clock += 1000 / 60; const t = f / 60; for (let i = wire.length - 1; i >= 0; i--) if (wire[i][0] <= clock) { const [, to, from, s] = wire.splice(i, 1)[0]; if (!nodes.get(to).off) nodes.get(to).onState(from, JSON.parse(s)); }
+    for (const c of cs) {
+      if (!c.net && t >= c.at) { c.model = new Model(); c.model.uid = c.uid; c.net = new ClientNet(link('freundkennung' + c.i), { uid: c.uid, name: 'Freund ' + c.i, color: c.i + 1, design: 1 }, ev => { c.model.apply(ev); if (['auf', 'wumms', 'sag', 'szene'].includes(ev[0])) zahl(ev[0]); if (ev[0] === 'sync' && ev[1].sz) zahl('szene'); if (ev[0] === 'round') c.T = Terrain.generate(ev[2], ev[5], ev[6], ev[4]); else if (ev[0] === 'op') c.T.apply(ev.slice(1)); else if (ev[0] === 'sync' && ev[1].ro) { const r = ev[1].ro; c.T = Terrain.generate(r[2], r[5], r[6], r[4]); c.T.h.set(Terrain.unpack(r[5], ev[1].h).h); } }); }
+      if (!c.net) continue; c.net.link.off = c.i === 0 && t % 50 > 30 && t % 50 < 34; c.net.tick(1 / 60); const S = c.net.state(); if (S?.towers) { if (S.ziel) zahl('ziel'); if (S.towers.some(q => q.bau > 0)) zahl('bau'); if (S.towers.some(q => q.hilfe)) zahl('hilfe'); }
+      const me = c.model.me; if (me && f % 30 === c.i) { assert.equal(c.i, 0, 'der Dritte darf nicht mitspielen'); if (c.model.phase === 'battle') { c.net.setInput({ ang: 60, pow: 55, weapon: 'kugel', move: 0 }); c.net.cmd('fire', 'kugel', 60, 55); } else c.net.cmd('ready', 1); }
+    }
+    if (f === 90) m.start(); if (m.phase !== 'battle' && f % 60 === 0) m.cmd(0, 'ready', 1); const s = m.sim, L = m.L;
+    if (m.phase === 'battle' && s.live && !s.over && !m.paused && f % 300 === 200) {   // nachhelfen: Treffer von beiden, ein Held fällt um, der andere steht daneben, das Ziel rückt näher
+      const H = s.towers.filter(q => q.held), g = s.towers.find(q => q.team === 2 && q.alive); if (g) for (const h of H) if (h.alive) s.hurt(g, g.maxHp * 0.12, h.id, 'kugel'); if (f % 1200 === 200 && H.every(h => h.alive)) { s.hurt(H[1], 1e5, 9, 'kugel'); H[0].x = Math.max(60, Math.min(s.W - 60, H[1].rx + 80)); } L.n += 3; if (KAPITEL[L.k].ziel === 'zeit') L.t += 8; for (const h of H) h.hp = Math.max(h.hp, h.alive ? h.maxHp * 0.8 : 0); if (L.oma >= 0) s.tower(L.oma).hp = s.tower(L.oma).maxHp;
+    }
+    m.tick(1 / 60); net.tick(1 / 60); if (m.phase === 'final' && !finale) finale = f; if (finale && f > finale + 180) fertig = 1;
+    if (m.phase === 'battle' && s && f % 600 === 599) { m.paused = true; } if (m.paused && f % 600 === 149) { for (const c of cs) if (c.net && !c.net.link.off && c.net.ack !== -1 && !(c.i === 0 && t % 50 > 28 && t % 50 < 40)) { checks++; assert.equal(c.T.checksum(), m.sim.terrain.checksum(), 'Gelände bei ' + c.i); assert.equal(c.model.players.map(p => p.fig).join(), m.players.map(p => p.fig || '').join(), 'Figuren'); } m.paused = false; }
+  }
+  assert.ok(finale, 'kommt nicht bis zum Abspann: ' + m.phase + ' ' + m.L?.k); for (const c of cs) { assert.equal(c.model.phase, 'final'); assert.deepEqual({ ...c.model.alle }, { ...m.L.alle }, 'Sterne'); assert.equal(c.model.players.length, 2); } for (const k of ['auf', 'wumms', 'sag', 'szene', 'ziel', 'bau', 'hilfe']) assert.ok(da[k] > 0, k + ' kommt nicht an'); assert.ok(checks > 4, 'zu wenig Vergleiche'); assert.ok(groesste <= 3940); console.log('ok  Abenteuer im Raum', JSON.stringify({ größtesPaket: groesste, Vergleiche: checks, Sterne: Object.values(m.L.alle).join(''), Dauer: Math.round(finale / 60) }));
 }

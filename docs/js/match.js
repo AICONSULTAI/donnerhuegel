@@ -17,11 +17,11 @@ const regieDauer = flug => regie(flug).reduce((s, [a, b, v]) => s + Math.max(0, 
 
 class Match {
   constructor(cfg, onEvent) {
-    this.cfg = { rounds: 5, cpu: 3, level: 1, biome: 'zufall', hp: LEBEN0, start: 600, multi: false, attract: false, teams: 0, wirbel: 1, ...cfg };
+    this.cfg = { rounds: 5, cpu: 3, level: 1, biome: 'zufall', hp: LEBEN0, start: 600, multi: false, attract: false, teams: 0, wirbel: 1, geschichte: 0, kapitel: 1, ...cfg };
     this.onEvent = onEvent; this.players = []; this.phase = 'lobby'; this.round = 0;
     this.sim = null; this.acc = 0; this.scale = 1; this.slowT = 0; this.timer = 0; this.paused = false;
     this.roundEv = null; this.lastBiome = ''; this.rate = 1; this.spukT = 0; this.best = null;
-    this.krone = this.narr = -1; this.punkte = [0, 0, 0]; this.regeln = []; this.brav = 0;
+    this.krone = this.narr = -1; this.punkte = [0, 0, 0]; this.regeln = []; this.brav = 0; this.L = null;   // L: Stand des Abenteuers, siehe geschichte.js
   }
   emit(...ev) { this.onEvent(ev); }
   /* wie schnell die Schlacht gerade läuft: Zeitlupe mal Zeitraffer */
@@ -43,6 +43,7 @@ class Match {
     return p;
   }
   fillBots() {
+    if (this.cfg.geschichte) { this._helden(); return; }
     const bots = this.players.filter(p => p.ai >= 0), humans = this.players.length - bots.length;
     const want = clamp(this.cfg.cpu, 0, 6 - humans);
     while (this.players.filter(p => p.ai >= 0).length > want) this.players.splice(this.players.findLastIndex(p => p.ai >= 0), 1);
@@ -55,6 +56,7 @@ class Match {
   }
   /* Seiten verteilen. In der Lobby wird aufgefüllt, danach bleibt jeder, wo er ist; nur Neue kommen ins kleinere Team. */
   _teile() {
+    if (this.cfg.geschichte) { for (const p of this.players) if (!p.team) p.team = 1; return; }
     const art = this.cfg.teams, L = this.phase === 'lobby', n = t => this.players.filter(p => p.team === t).length;
     if (!art) { for (const p of this.players) p.team = 0; return; }
     if (art === 2) { for (const p of this.players) if (L || !p.team) p.team = p.ai >= 0 ? 2 : 1; return; }
@@ -92,13 +94,13 @@ class Match {
     this._roster();
   }
   setCfg(c) { Object.assign(this.cfg, c); this.emit('cfg', this._cfg()); this.fillBots(); }
-  _cfg() { const { rounds, cpu, level, biome, hp, multi, teams, wirbel } = this.cfg; return { rounds, cpu, level, biome, hp, multi, teams, wirbel }; }
-  rosterRows() { return this.players.map(p => [p.id, p.uid, p.name, p.color, p.design, p.ai, p.conn ? 1 : 0, p.ready ? 1 : 0, p.stars, p.kills, p.dmg, p.wins, p.team]); }
+  _cfg() { const { rounds, cpu, level, biome, hp, multi, teams, wirbel, geschichte, kapitel } = this.cfg, c = { rounds, cpu, level, biome, hp, multi, teams, wirbel }; return geschichte ? { ...c, geschichte, kapitel: this.L?.k || kapitel, wieder: this.L?.wieder ? 1 : 0 } : c; }
+  rosterRows() { return this.players.map(p => [p.id, p.uid, p.name, p.color, p.design, p.ai, p.conn ? 1 : 0, p.ready ? 1 : 0, p.stars, p.kills, p.dmg, p.wins, p.team, p.fig || '']); }
   _roster() { this.emit('roster', this.rosterRows()); }
   _inv(p) { if (p.ai < 0) this.emit('inv', p.id, p.money, { ...p.inv }, { ...p.equip }); }
 
   /* --- Ablauf ------------------------------------------------------- */
-  start() { this.fillBots(); this.emit('cfg', this._cfg()); this.nextRound(); }
+  start() { this.fillBots(); this.emit('cfg', this._cfg()); if (this.cfg.geschichte) this._abenteuer(); else this.nextRound(); }
   /* Welche Sonderregel gilt? Erst alle einmal, dann von vorn. Die erste Runde bleibt meist normal. */
   _regel() {
     const w = this.cfg.attract ? 0 : this.cfg.wirbel; if (this.cfg.regel !== undefined) return this.cfg.regel; if (!w || (w === 1 && (this.round === 1 || (this.brav < 2 && Math.random() < 0.5)))) { this.brav++; return ''; }
@@ -111,6 +113,7 @@ class Match {
   }
   _hut(krone, narr, von = -1) { this.krone = krone; this.narr = narr; if (this.sim) this.sim.narr = narr; if (this.roundEv) { this.roundEv[8] = krone; this.roundEv[9] = narr; } this.emit('hut', krone, narr, von); }
   nextRound() {
+    if (this.L) { this._weiter(); return; }
     this.round++; this.phase = 'battle'; this._gegner(); const regel = this._regel(), w = this.cfg.attract ? 1 : this.cfg.wirbel; this._huete();
     const W = worldWidth(this.players.length), seed = (Math.random() * 2 ** 31) | 0;
     let biome = this.cfg.biome;
@@ -136,20 +139,20 @@ class Match {
     p.inv[id]--; if (p.ai < 0) this.emit('amm', pid, id, p.inv[id]);
     return true;
   }
-  damage(src, dst, n, cause) { const p = this.player(src); if (p && this.mates(p, this.player(dst))) p.stat.mate += n; else if (p && cause === 'spuk') { p.rSpuk += n; p.stat.spuk += n; p.money += n * this.lohn; } else if (p) { p.dmg += n; p.rDmg += n; p.money += n * this.lohn; } }
+  damage(src, dst, n, cause) { if (this.L) this._treff(src, dst, cause); const p = this.player(src); if (p && this.mates(p, this.player(dst))) p.stat.mate += n; else if (p && cause === 'spuk') { p.rSpuk += n; p.stat.spuk += n; p.money += n * this.lohn; } else if (p) { p.dmg += n; p.rDmg += n; p.money += n * this.lohn; } }
   /* Taler je Schadenspunkt: ein voll abgeräumter Turm bringt bei jedem Leben ähnlich viel, bei längeren Runden etwas mehr */
   get lohn() { return this.cfg.hp <= 150 ? 4 : this.cfg.hp <= 300 ? 3 : 2; }
   kill(src, dst, cause) {
     const p = this.player(src), d = this.player(dst), fang = p && src !== dst && !this.mates(p, d) && !(this.sim.tower(src)?.geist && cause === 'spuk'); if (cause === 'wasser' && d) d.stat.nass++;
-    if (fang) { p.kills++; p.rKills++; p.stars++; p.money += 250; }
+    if (fang) { p.kills++; p.rKills++; p.stars++; p.money += this.L && KAPITEL[this.L.k].rueck ? 80 : 250; } if (this.L) { this._gefallen(dst); return; }
     if (dst === this.krone) { if (fang) { p.stars++; p.money += KOPFGELD; p.rExtra += KOPFGELD; } this._hut(fang ? src : -1, src === this.narr ? -1 : this.narr, dst); }   // die Krone wandert
     else if (fang && src === this.narr) this._hut(this.krone, -1);
     else if (dst === this.narr) this._hut(this.krone, -1);
   }
   tanz(src) { const p = this.player(src); if (p) p.stat.tanz++; }
-  huhn(src) { const p = this.player(src); if (p) p.stat.huhn++; }
+  huhn(src) { const p = this.player(src); if (p) p.stat.huhn++; if (this.L && p?.team === 1 && KAPITEL[this.L.k].ziel === 'huhn') this.L.n++; }
   pilz(pid) { const p = this.player(pid); if (p) p.stat.kisten++; }
-  ufo(pid) { const p = this.player(pid); if (p) { p.stat.ufo++; p.money += UFO.taler; p.rExtra += UFO.taler; } }
+  ufo(pid) { const p = this.player(pid); if (this.L && KAPITEL[this.L.k].ziel === 'ufo') this.L.n++; if (p) { p.stat.ufo++; p.money += UFO.taler; p.rExtra += UFO.taler; } }
   loot(pid) {
     const p = this.player(pid), r = Math.random(); let label; p.stat.kisten++;
     if (r < 0.28) { p.money += 250; label = '+250 Taler'; }
@@ -161,6 +164,7 @@ class Match {
   }
 
   _finishRound() {
+    if (this.L) { this._abschluss(); return; }
     this.ending = true; this.timer = 5.2; this.slowT = 1.5; this.scale = 0.28;
     const w = this.player(this.sim.winner), T = this.sim.siegteam, sieger = T ? this.players.filter(p => p.team === T) : w ? [w] : []; if (T) this.punkte[T]++;
     for (const p of sieger) { p.stars += T ? 2 : 3; p.wins++; p.money += 400; }   // im Team gewinnen alle, auch wer schon spukt
@@ -180,6 +184,7 @@ class Match {
       const stark = s.dmg ? s.dmg + s.tot * 70 + (s.opfer.length - 1) * 35 + Math.min(80, s.weit / 25) * Math.min(1, s.dmg / 12) : 0, dumm = Math.max(s.selbst * 1.6 + (s.hin ? 120 : 0), s.mate * 4), w = Math.max(stark, dumm);
       if (w > top && s.th < 9) { top = w; best = { nr: s.nr, o: s.o, id: s.id, flug: Math.round(s.th * 100) / 100, dmg: s.dmg, tot: s.tot, weit: Math.round(s.weit), selbst: s.selbst || s.mate, dumm: dumm > stark ? (s.hin ? 2 : s.selbst * 1.6 >= s.mate * 4 ? 1 : 3) : 0, x: s.x, y: s.y }; }
     }
+    if (this.L && this.sim.siegteam !== 1) best = null;   // verloren: nicht auch noch zusehen müssen
     this.best = best; if (!best) { this._afterRound(); return; }
     this.phase = 'schuss'; this.timer = regieDauer(best.flug) + 0.5;
     for (const p of this.players) p.ready = !p.conn || p.ai >= 0;
@@ -189,7 +194,7 @@ class Match {
   preise() {
     const out = [], hat = new Set(), quote = p => p.stat.treffer / p.stat.schuss, viel = p => p.stat.schuss >= 6;
     const vergib = (key, wert, ab, zeig = wert) => {
-      const l = this.players.map(p => [p, wert(p)]).filter(q => q[1] >= ab).sort((a, b) => b[1] - a[1]); if (!l.length) return;
+      const l = this.helden().map(p => [p, wert(p)]).filter(q => q[1] >= ab).sort((a, b) => b[1] - a[1]); if (!l.length) return;
       const p = (l.find(q => q[1] >= l[0][1] * 0.999 && !hat.has(q[0].id)) || l[0])[0]; hat.add(p.id); out.push([key, p.id, zeig(p)]);
     };
     vergib('ufo', p => p.stat.ufo, 1); vergib('huhn', p => p.stat.huhn, 3); vergib('tanz', p => p.stat.tanz, 2); vergib('mate', p => p.stat.mate, 10);
@@ -200,11 +205,15 @@ class Match {
   }
   _afterRound() {
     if (this.cfg.attract) { this.round = 0; this.nextRound(); return; }
+    if (this.L) { this._szene(this.sim.siegteam === 1 ? 'nach' : 'nieder'); return; }
     if (this.round >= this.cfg.rounds) {
       this.phase = 'final';
       this.emit('phase', 'final', 0); this.emit('final', this.rang(), this.preise(), this.siegteam(), this.punkte); return;
     }
-    this.phase = 'shop'; this.timer = this.cfg.multi ? 60 : 1e9;
+    this._laden();
+  }
+  _laden() {
+    if (this.L) { this.players = this.helden(); this.emit('cfg', this._cfg()); } this.phase = 'shop'; this.timer = this.cfg.multi ? 60 : 1e9;
     for (const p of this.players) {
       p.ready = !p.conn || p.ai >= 0; p.receipts = [];
       if (p.bot) Bot.shop(p, id => this._buy(p, id));
@@ -218,7 +227,7 @@ class Match {
     for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i] ? 1 : 2; return 1;
   }
   rang() { return this.ranking().map(p => [p.id, p.stars, p.wins, p.kills, p.dmg]); }
-  ranking() { return [...this.players].sort((a, b) => b.stars - a.stars || b.dmg - a.dmg); }
+  ranking() { return this.helden().sort((a, b) => b.stars - a.stars || b.dmg - a.dmg); }
   _buy(p, id) {
     const it = ITEMS[id];
     if (!it || !it.price || p.money < it.price || (it.runde && p.equip[id])) return false;
@@ -233,7 +242,7 @@ class Match {
     return true;
   }
   _checkReady() {
-    if (this.phase === 'schuss' && this.players.every(p => p.ready || p.ai >= 0 || !p.conn) && this.players.some(p => p.ai < 0 && p.conn)) this.timer = 0;
+    if ((this.phase === 'schuss' || this.phase === 'szene') && this.players.every(p => p.ready || p.ai >= 0 || !p.conn) && this.players.some(p => p.ai < 0 && p.conn)) this.timer = 0;
     if (this.phase === 'shop' && this.players.every(p => p.ready || p.ai >= 0 || !p.conn)) this.timer = Math.min(this.timer, 0.4);
   }
 
@@ -257,7 +266,7 @@ class Match {
       case 'use': if (t?.geist && this.phase === 'battle') { this.spukT = 7; this.sim.drehe(t); } else if (t && this.phase === 'battle') this.sim.use(t, a[0]); break;
       case 'buy': if (this.phase === 'shop' && this._buy(p, a[0])) this._inv(p); break;
       case 'back': if (this.phase === 'shop' && this._refund(p, a[0])) this._inv(p); break;
-      case 'ready': if ((this.phase === 'shop' || this.phase === 'schuss') && p.ready !== !!a[0]) { p.ready = !!a[0]; this._roster(); this._checkReady(); } break;
+      case 'ready': if (['shop', 'schuss', 'szene'].includes(this.phase) && p.ready !== !!a[0]) { p.ready = !!a[0]; this._roster(); this._checkReady(); } break;
       case 'team': if (this.phase === 'lobby' && this.cfg.teams === 1) { p.team = p.team === 1 ? 2 : 1; this._teile(); this._roster(); } break;
       case 'say': if (EMOTES[a[0]] && this.phase === 'battle') this.emit('say', pid, a[0]); break;
     }
@@ -290,6 +299,8 @@ class Match {
       if (this.ending) { this.timer -= dt; if (this.timer <= 0) this._nachlese(); }
     } else if (this.phase === 'schuss') {
       this.timer -= dt; if (this.timer <= 0) this._afterRound();
+    } else if (this.phase === 'szene') {
+      this.timer -= dt; if (this.timer <= 0) this._szeneAus();
     } else if (this.phase === 'shop') {
       this.timer -= dt; if (this.timer <= 0) this.nextRound();
     }
@@ -298,7 +309,7 @@ class Match {
     this.onEvent(ev);
     if (ev[0] === 'boom' && ev[4] === 'sonne') { this.scale = 0.35; this.slowT = 0.7; }
     // Computergegner reden auch
-    if (ev[0] === 'dmg' && ev[2] > 24 && Math.random() < 0.3) {
+    if (ev[0] === 'dmg' && ev[2] > 24 && Math.random() < (this.L ? 0.15 : 0.3)) {
       const a = this.player(ev[3]), b = this.player(ev[1]);
       if (b && b.ai >= 0 && Math.random() < 0.5) this.emit('say', b.id, Math.random() < 0.5 ? 1 : 2);
       else if (a && a.ai >= 0 && a !== b) this.emit('say', a.id, Math.random() < 0.6 ? 4 : 3);
@@ -307,7 +318,7 @@ class Match {
 
   /* Gleiche Leute, neue Partie */
   reset() {
-    this.phase = 'lobby'; this.round = 0; this.sim = null; this.roundEv = null; this.ending = false;
+    this.L = null; this.players = this.players.filter(p => !p.fig); this.phase = 'lobby'; this.round = 0; this.sim = null; this.roundEv = null; this.ending = false;
     for (const p of this.players) Object.assign(p, { money: this.cfg.start, inv: { ...START_KIT }, equip: {}, receipts: [], stars: 0, kills: 0, dmg: 0, wins: 0, stat: { ...STAT0 }, ready: false });
     this.players = this.players.filter(p => p.conn); this.krone = this.narr = -1; this.punkte = [0, 0, 0]; this.regeln = []; this.brav = 0;
     this.fillBots(); for (const p of this.players) this._inv(p); this.emit('phase', 'lobby', 0);
@@ -332,14 +343,14 @@ const ATTRACT_INV = { drilling: 9, hopser: 9, fass: 9, brummer: 9, regen: 9, nas
 
 /* Was jedes Gerät über die Partie weiß. Wird nur aus Ereignissen gefüttert. */
 class Model {
-  constructor() { this.cfg = {}; this.players = []; this.invs = {}; this.phase = 'lobby'; this.phaseEnd = 0; this.round = 0; this.live = false; this.last = null; this.final = null; this.preise = []; this.schuss = null; this.uid = ''; this.regel = ''; this.krone = this.narr = -1; this.punkte = [0, 0, 0]; this.siegteam = 0; }
+  constructor() { this.cfg = {}; this.players = []; this.invs = {}; this.phase = 'lobby'; this.phaseEnd = 0; this.round = 0; this.live = false; this.last = null; this.final = null; this.preise = []; this.schuss = null; this.uid = ''; this.regel = ''; this.krone = this.narr = -1; this.punkte = [0, 0, 0]; this.siegteam = 0; this.szene = null; this.alle = null; }
   get me() { return this.uid ? this.players.find(p => p.uid === this.uid) || null : null; }
   player(id) { return this.players.find(p => p.id === id); }
   apply(ev) {
     switch (ev[0]) {
       case 'cfg': this.cfg = ev[1]; break;
       case 'roster':
-        this.players = ev[1].map(r => ({ id: r[0], uid: r[1], name: r[2], color: r[3], design: r[4], ai: r[5], conn: !!r[6], ready: !!r[7], stars: r[8], kills: r[9], dmg: r[10], wins: r[11], team: r[12] || 0 }));
+        this.players = ev[1].map(r => ({ id: r[0], uid: r[1], name: r[2], color: r[3], design: r[4], ai: r[5], conn: !!r[6], ready: !!r[7], stars: r[8], kills: r[9], dmg: r[10], wins: r[11], team: r[12] || 0, fig: r[13] || '' }));
         break;
       case 'inv': this.invs[ev[1]] = { money: ev[2], inv: { ...ev[3] }, equip: { ...ev[4] } }; break;
       case 'amm': if (this.invs[ev[1]]) this.invs[ev[1]].inv[ev[2]] = ev[3]; break;
@@ -348,11 +359,13 @@ class Model {
       case 'phase': this.phase = ev[1]; this.phaseEnd = ev[2] ? performance.now() + ev[2] * 1000 : 0; break;
       case 'go': this.live = true; break;
       case 'end': this.live = false; this.last = { winner: ev[1], rows: ev[2], team: ev[3] || 0 }; this.punkte = [...(ev[4] || [0, 0, 0])]; break;
-      case 'final': this.final = ev[1]; this.preise = ev[2] || []; this.siegteam = ev[3] || 0; this.punkte = [...(ev[4] || [0, 0, 0])]; break;
+      case 'final': this.final = ev[1]; this.preise = ev[2] || []; this.siegteam = ev[3] || 0; this.punkte = [...(ev[4] || [0, 0, 0])]; this.alle = ev[5] || null; break;
       case 'schuss': this.schuss = ev[1]; break;
+      case 'szene': this.szene = ev[1]; break;
+      case 'wetter': this.regel = ev[1]; break;
       case 'sync': {   // voller Abgleich nach Beitritt oder Funkloch
         const s = ev[1]; this.apply(['cfg', s.c]); this.apply(['roster', s.r]);
-        this.round = s.n; this.live = !!s.live; this.last = null; this.punkte = s.tp || [0, 0, 0]; if (s.ro) { this.regel = s.ro[7] || ''; this.krone = s.ro[8] ?? -1; this.narr = s.ro[9] ?? -1; } if (s.f) { this.final = s.f; this.preise = s.fp || []; this.siegteam = s.ft || 0; } if (s.b) this.schuss = s.b;
+        this.round = s.n; this.live = !!s.live; this.last = null; this.punkte = s.tp || [0, 0, 0]; if (s.ro) { this.regel = s.ro[7] || ''; this.krone = s.ro[8] ?? -1; this.narr = s.ro[9] ?? -1; } if (s.f) { this.final = s.f; this.preise = s.fp || []; this.siegteam = s.ft || 0; this.alle = s.fs || null; } if (s.b) this.schuss = s.b; if (s.sz) this.szene = s.sz;
         this.phase = s.p; this.phaseEnd = s.pe ? performance.now() + s.pe : 0; break;
       }
     }

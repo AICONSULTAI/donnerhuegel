@@ -178,11 +178,11 @@ const Art = {
     return k;
   },
   /* Turmporträt für Lobby und Rangliste */
-  portrait(design, color, px = 96, stage = 0) {
+  portrait(design, color, px = 96, stage = 0, fig = '') {
     const r = Math.min(3, Math.max(2, window.devicePixelRatio || 1)), h = px, w = px * 0.86, k = makeCanvas(w * r, h * r), c = k.getContext('2d'), s = (h * r) / 172;
     c.setTransform(s, 0, 0, s, (w * r) / 2, h * r - 6 * s);
     c.drawImage(this.tower(design, color, stage, 'wiese', 3), -75, -172, 150, 190);
-    this.face(c, { look: 0.5, lookY: -0.2, lid: 0, brow: 0.2, night: 0 }, COLORS[color].c);
+    this.face(c, { look: 0.5, lookY: -0.2, lid: 0, brow: 0.2, night: 0 }, COLORS[color].c); if (fig) this.kostuem(c, fig, design);
     k.style.width = w + 'px'; k.style.height = h + 'px'; k.setAttribute('aria-hidden', 'true');
     return k;
   },

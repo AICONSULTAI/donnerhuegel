@@ -43,10 +43,12 @@ Object.assign(Art, {
       zipf(1, '#8e55cf', 0); zipf(-1, '#43a047', 1.4); const w = Math.sin(t * 5 + 2.6) * 3; this.solid(c, P(`M-13 4 C-10 -14 -4 -22 ${w} -34 C8 -20 11 -14 13 4 Z`), '#f4b41f', { x0: -13, x1: 13, y0: -34, y1: 4, line: 2 }); c.fillStyle = '#e2412f'; c.strokeStyle = '#6a4210'; c.lineWidth = 1.3; c.beginPath(); c.arc(w, -36, 4.2, 0, TAU); c.fill(); c.stroke(); c.fillStyle = '#fff3dc'; c.strokeStyle = '#6a4210'; c.beginPath(); c.roundRect(-21, 0, 42, 7, 3.5); c.fill(); c.stroke();
     } c.restore();
   },
-  /* Teamzeichen: Wolke und Blitz, bei Menschen gegen Computer Herz und Zahnrad */
+  /* Teamzeichen: Wolke und Blitz, bei Menschen gegen Computer Herz und Zahnrad, im Abenteuer Blitz und Mond */
   teamMarke(c, art, team, r) {
     c.save(); c.scale(r / 10, r / 10); c.fillStyle = TEAMS[team].c; c.strokeStyle = INK; c.lineWidth = 2.4; c.lineJoin = 'round'; c.beginPath();
-    if (art === 2 && team === 1) { c.moveTo(0, 9); c.bezierCurveTo(-13, 0, -11, -10, -4.5, -9); c.bezierCurveTo(-1.5, -8.6, 0, -6, 0, -4.5); c.bezierCurveTo(0, -6, 1.5, -8.6, 4.5, -9); c.bezierCurveTo(11, -10, 13, 0, 0, 9); }
+    if (art === 3 && team === 2) { c.arc(0, 0, 9.5, -1.15, 3.35); c.arc(4.4, -3.4, 7.4, 2.75, -0.75, true); }
+    else if (art === 3) { c.moveTo(3, -11); c.lineTo(-7, 2); c.lineTo(-1, 2); c.lineTo(-3.5, 11); c.lineTo(7.5, -3); c.lineTo(1, -3); }
+    else if (art === 2 && team === 1) { c.moveTo(0, 9); c.bezierCurveTo(-13, 0, -11, -10, -4.5, -9); c.bezierCurveTo(-1.5, -8.6, 0, -6, 0, -4.5); c.bezierCurveTo(0, -6, 1.5, -8.6, 4.5, -9); c.bezierCurveTo(11, -10, 13, 0, 0, 9); }
     else if (art === 2) { for (let i = 0; i < 16; i++) { const q = i % 4 < 2 ? 10 : 7, a = ((i + 0.5) / 16) * TAU; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } }
     else if (team === 1) { c.moveTo(-8, 6); c.arc(-6.5, 1, 5, 2, 4.6); c.arc(0, -3.5, 6, 3.6, 6); c.arc(7, 1.2, 4.8, 5, 7.9); }
     else { c.moveTo(3, -11); c.lineTo(-7, 2); c.lineTo(-1, 2); c.lineTo(-3.5, 11); c.lineTo(7.5, -3); c.lineTo(1, -3); }

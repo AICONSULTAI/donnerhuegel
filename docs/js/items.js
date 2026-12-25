@@ -62,7 +62,7 @@ const KOPFGELD = 400;
 /* Teams: 0 = keins. Wer in der Unterzahl ist, bekommt mehr Leben. mate: so viel Schaden kommt bei eigenen Leuten an */
 const TEAMS = [null, { c: '#ffb02e', z: '☁' }, { c: '#46c4ff', z: '⚡' }], MATE = 0.25;
 const TEAMART = [[0, 'Jeder gegen jeden'], [1, 'Zwei Teams'], [2, 'Alle gegen Computer']];
-const teamName = (art, t) => (t ? (art === 2 ? ['', 'Mensch', 'Blech'] : ['', 'Donner', 'Blitz'])[t] : '');
+const teamName = (art, t) => (t ? (art === 3 ? ['', 'Helden', 'Schlafmützen'] : art === 2 ? ['', 'Mensch', 'Blech'] : ['', 'Donner', 'Blitz'])[t] : '');   // 3: im Abenteuer
 const SHOP_GROUPS = [
   ['gang', 'Bewegung', 'Stellung wechseln statt einstecken'],
   ['schuss', 'Geschosse', 'Was es krachen lässt'],

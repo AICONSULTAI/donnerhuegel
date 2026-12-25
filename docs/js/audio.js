@@ -87,6 +87,10 @@ class Sound {
       case 'disco': {   // fünf Sekunden Tanzmusik: Bassdrum auf jeden Schlag, dazwischen Becken und Bass
         const B = [55, 55, 82.4, 65.4, 73.4, 73.4, 98, 82.4]; for (let i = 0; i < 20; i++) { const at = i * 0.24; if (i % 2 === 0) { T('sine', 150, 42, 0.16, 0.55, x, at); T('sawtooth', 440 * [1, 1.189, 1.335, 1.189, 1][(i / 4) | 0], 440 * [1, 1.189, 1.335, 1.189, 1][(i / 4) | 0], 0.07, 0.07, x, at); } else N('highpass', 7000, 5000, 0.06, 0.2, x, at); if (i % 4 === 2) N('bandpass', 1900, 1200, 0.12, 0.3, x, at); T('square', B[i % 8] * 2, B[i % 8] * 2, 0.13, 0.11, x, at); } break;
       }
+      case 'wumms': N('highpass', 5200, 700, 0.3, 0.5, x); N('lowpass', 1700, 45, 1.9, 0.9, x, 0.04); T('sine', 130, 24, 1.3, 0.9, x, 0.04); [392, 523, 784].forEach((f, i) => T('sawtooth', f, f, 0.32, 0.1, x, 0.12 + i * 0.07)); break;
+      case 'auf': for (let i = 0; i < 4; i++) { T('square', 520, 380, 0.05, 0.14, x, i * 0.09); N('highpass', 3000, 1600, 0.04, 0.16, x, i * 0.09); } [440, 554, 659, 880].forEach((f, i) => T('triangle', f, f, i === 3 ? 0.4 : 0.12, 0.2, x, 0.38 + i * 0.08)); break;
+      case 'hammer': T('square', 640, 420, 0.05, 0.06, x); N('highpass', 3200, 1800, 0.04, 0.09, x); break;
+      case 'stern': [0, 1].forEach(i => { T('triangle', [880, 1108, 1318][pitch % 3] * (i ? 2 : 1), [880, 1108, 1318][pitch % 3] * (i ? 2 : 1), 0.5, i ? 0.08 : 0.2, x); }); N('highpass', 7000, 5000, 0.12, 0.1, x); break;
       case 'fuse': N('highpass', 5000, 7000, 0.12, 0.12, x); break;
       case 'win': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => { T('sawtooth', f, f, i === 5 ? 0.7 : 0.16, 0.1, 0.5, i * 0.14); T('triangle', f / 2, f / 2, i === 5 ? 0.7 : 0.16, 0.18, 0.5, i * 0.14); }); break;
       case 'lose': [392, 370, 349, 330].forEach((f, i) => T('sawtooth', f, f * 0.97, i === 3 ? 0.8 : 0.26, 0.1, 0.5, i * 0.28)); break;

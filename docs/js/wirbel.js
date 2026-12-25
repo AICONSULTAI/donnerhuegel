@@ -67,7 +67,7 @@ Object.assign(Sim.prototype, {
   /* --- UFO -----------------------------------------------------------
      st: 0 kommt, 1 Strahl an, 2 trägt jemanden, 3 setzt ab, 5 haut ab, 6 stürzt ab */
   _ufoKommt() {
-    const a = this.alive(); this.ufoT = Infinity; if (a.length < 2) return;
+    const a = this.story ? this.alive().filter(t => t.held) : this.alive(); this.ufoT = Infinity; if (a.length < (this.story ? 1 : 2)) return;
     const t = this.rng() < 0.5 ? a.sort((p, q) => q.hp - p.hp)[0] : a[(this.rng() * a.length) | 0], dir = this.rng() < 0.5 ? 1 : -1;
     this.ufo = { x: dir > 0 ? -200 : this.W + 200, y: this._ufoHoehe(t.x), vx: 0, vy: 0, st: 0, t: 0, ziel: t.id, hx: 0, lp: UFO.lp, src: -1 }; this.emit('ufo', t.id);
   },
