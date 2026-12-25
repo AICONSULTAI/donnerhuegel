@@ -17,7 +17,7 @@ const regieDauer = flug => regie(flug).reduce((s, [a, b, v]) => s + Math.max(0, 
 
 class Match {
   constructor(cfg, onEvent) {
-    this.cfg = { rounds: 5, cpu: 3, level: 1, biome: 'zufall', hp: LEBEN0, start: 600, multi: false, attract: false, teams: 0, wirbel: 1, geschichte: 0, kapitel: 1, ...cfg };
+    this.cfg = { rounds: 5, cpu: 3, level: 1, biome: 'zufall', hp: LEBEN0, start: 600, multi: false, attract: false, teams: 0, wirbel: 1, geschichte: 0, kapitel: 1, welt: 0, ...cfg }; if (this.cfg.geschichte || this.cfg.attract) this.cfg.welt = 0;   // welt: 0 normal, 1 bis 3 Größe im Advanced Mode
     this.onEvent = onEvent; this.players = []; this.phase = 'lobby'; this.round = 0;
     this.sim = null; this.acc = 0; this.scale = 1; this.slowT = 0; this.timer = 0; this.paused = false;
     this.roundEv = null; this.lastBiome = ''; this.rate = 1; this.spukT = 0; this.best = null;
@@ -36,12 +36,13 @@ class Match {
     if (design === undefined) design = (Math.random() * DESIGNS.length) | 0;
     const p = {
       id, uid, name: this._free(String(name || 'Turm').slice(0, 14), null), color, design, team: 0, ai, peer, conn: true, ready: false,
-      money: this.cfg.start, inv: { ...START_KIT }, equip: {}, receipts: [],
+      money: this.cfg.start, inv: this._kit(), equip: {}, receipts: [],
       stars: 0, kills: 0, dmg: 0, wins: 0, rDmg: 0, rKills: 0, rSpuk: 0, rExtra: 0, stat: { ...STAT0 }, bot: ai >= 0 ? new Bot(ai) : null,
     };
     this.players.push(p); this._teile(); this._roster(); this._inv(p);
     return p;
   }
+  _kit() { return this.cfg.welt && this.round ? { ...START_KIT, ...VORGABE } : { ...START_KIT }; }
   fillBots() {
     if (this.cfg.geschichte) { this._helden(); return; }
     const bots = this.players.filter(p => p.ai >= 0), humans = this.players.length - bots.length;
@@ -94,7 +95,7 @@ class Match {
     this._roster();
   }
   setCfg(c) { Object.assign(this.cfg, c); this.emit('cfg', this._cfg()); this.fillBots(); }
-  _cfg() { const { rounds, cpu, level, biome, hp, multi, teams, wirbel, geschichte, kapitel } = this.cfg, c = { rounds, cpu, level, biome, hp, multi, teams, wirbel }; return geschichte ? { ...c, geschichte, kapitel: this.L?.k || kapitel, wieder: this.L?.wieder ? 1 : 0 } : c; }
+  _cfg() { const { rounds, cpu, level, biome, hp, multi, teams, wirbel, geschichte, kapitel, welt } = this.cfg, c = { rounds, cpu, level, biome, hp, multi, teams, wirbel }; if (welt && !geschichte) c.welt = welt; return geschichte ? { ...c, geschichte, kapitel: this.L?.k || kapitel, wieder: this.L?.wieder ? 1 : 0 } : c; }
   rosterRows() { return this.players.map(p => [p.id, p.uid, p.name, p.color, p.design, p.ai, p.conn ? 1 : 0, p.ready ? 1 : 0, p.stars, p.kills, p.dmg, p.wins, p.team, p.fig || '']); }
   _roster() { this.emit('roster', this.rosterRows()); }
   _inv(p) { if (p.ai < 0) this.emit('inv', p.id, p.money, { ...p.inv }, { ...p.equip }); }
@@ -115,18 +116,18 @@ class Match {
   nextRound() {
     if (this.L) { this._weiter(); return; }
     this.round++; this.phase = 'battle'; this._gegner(); const regel = this._regel(), w = this.cfg.attract ? 1 : this.cfg.wirbel; this._huete();
-    const W = worldWidth(this.players.length), seed = (Math.random() * 2 ** 31) | 0;
+    const gross = this.cfg.welt, W = gross ? WELTEN[gross].W : worldWidth(this.players.length), seed = (Math.random() * 2 ** 31) | 0;
     let biome = this.cfg.biome;
     if (!BIOME_IDS.includes(biome)) biome = pick(BIOME_IDS.filter(b => b !== this.lastBiome));
     this.lastBiome = biome;
-    const style = pick(STYLES), floodAt = (62 + this.players.length * 4) * (0.35 + (this.cfg.hp / 100) * 0.6);   // mehr Leben, längere Runde: die Flut kommt entsprechend später
+    const style = pick(gross ? WELTSTILE : STYLES), floodAt = (62 + this.players.length * 4) * (0.35 + (this.cfg.hp / 100) * 0.6) * (gross ? 1.2 + gross * 0.2 : 1);   // mehr Leben, längere Runde: die Flut kommt entsprechend später
     // im ersten Gefecht darf jeder die Wanderbeine ausprobieren
-    if (this.round === 1 && !this.cfg.attract) for (const p of this.players) p.equip.beine = 1;
+    if (this.round === 1 && !this.cfg.attract) for (const p of this.players) { if (gross) for (const k in VORGABE) p.inv[k] = Math.max(p.inv[k] || 0, VORGABE[k]); else p.equip.beine = 1; }
     for (const p of this.players) { p.rDmg = p.rKills = p.rSpuk = p.rExtra = 0; p.ready = false; p.receipts = []; if (p.bot) p.bot = new Bot(p.ai >= 0 ? p.ai : 1); }
     for (const p of this.players) this._plus(p);
-    this.sim = new Sim({ seed, W, style, players: this.players, bank: this, regel, narr: this.narr, huehner: regel === 'huehner' ? 14 : w === 2 || (w === 1 && Math.random() < 0.6) ? 4 : 0, ufo: !this.cfg.attract && (w === 2 || (w === 1 && Math.random() < 0.5)), hp: this.cfg.attract ? 100 : this.cfg.hp, floodAt: this.cfg.attract ? 999 : floodAt, wind0: Math.round(rand(-30, 30)) });
+    this.sim = new Sim({ gross, seed, W, style, players: this.players, bank: this, regel, narr: this.narr, huehner: regel === 'huehner' ? (gross ? 22 : 14) : w === 2 || (w === 1 && Math.random() < 0.6) ? 4 : 0, ufo: !this.cfg.attract && (w === 2 || (w === 1 && Math.random() < 0.5)), hp: this.cfg.attract ? 100 : this.cfg.hp, floodAt: this.cfg.attract ? 999 : floodAt, wind0: Math.round(rand(-30, 30)) });
     this.scale = this.rate = 1; this.slowT = this.spukT = 0; this.timer = this.cfg.attract ? 0.6 : regel ? 5.8 : 3.4; this.ending = false; this.best = null;
-    this.roundEv = ['round', this.round, seed, biome, style, W, this.players.length, regel, this.krone, this.narr];
+    this.roundEv = ['round', this.round, seed, biome, style, W, this.players.length, regel, this.krone, this.narr, gross];
     for (const p of this.players) this._inv(p);
     this._roster();
     this.emit(...this.roundEv);
@@ -157,7 +158,7 @@ class Match {
     const p = this.player(pid), r = Math.random(); let label; p.stat.kisten++;
     if (r < 0.28) { p.money += 250; label = '+250 Taler'; }
     else {
-      const id = r < 0.42 ? pick(['flicken', 'kuppel']) : pick(['brummer', 'regen', 'nase', 'hopser', 'maulwurf', 'beben', 'lanze', 'frost', 'feuer', 'portal', 'feder', 'luftpost', 'strudel']);
+      const id = r < 0.42 ? pick(['flicken', 'kuppel']) : pick(['brummer', 'regen', 'nase', 'hopser', 'maulwurf', 'beben', 'lanze', 'frost', 'feuer', 'portal', 'feder', 'luftpost', 'strudel', ...(this.cfg.welt ? ['banane', 'banane', 'granate', 'granate', 'dynamit', 'dynamit', 'schaf', 'schaf'] : [])]);
       const n = Math.ceil(ITEMS[id].pack / 2); p.inv[id] = (p.inv[id] || 0) + n; label = `${n}× ${ITEMS[id].n}`;
     }
     this._inv(p); return label;
@@ -216,7 +217,7 @@ class Match {
     if (this.L) { this.players = this.helden(); this.emit('cfg', this._cfg()); } this.phase = 'shop'; this.timer = this.cfg.multi ? 60 : 1e9;
     for (const p of this.players) {
       p.ready = !p.conn || p.ai >= 0; p.receipts = [];
-      if (p.bot) Bot.shop(p, id => this._buy(p, id));
+      if (p.bot) Bot.shop(p, id => this._buy(p, id), this.cfg.welt);
       this._inv(p);
     }
     this._roster(); this.emit('phase', 'shop', this.cfg.multi ? this.timer : 0); this._checkReady();
@@ -230,7 +231,7 @@ class Match {
   ranking() { return this.helden().sort((a, b) => b.stars - a.stars || b.dmg - a.dmg); }
   _buy(p, id) {
     const it = ITEMS[id];
-    if (!it || !it.price || p.money < it.price || (it.runde && p.equip[id])) return false;
+    if (!it || !imLaden(id, this.cfg.welt) || p.money < it.price || (it.runde && p.equip[id])) return false;
     p.money -= it.price; p.receipts.push(id);
     if (it.runde) p.equip[id] = 1; else p.inv[id] = (p.inv[id] || 0) + it.pack;
     return true;
@@ -252,8 +253,8 @@ class Match {
     if (Number.isFinite(i.ang)) t.ang = clamp(i.ang, -30, 210);
     if (Number.isFinite(i.pow)) t.pow = clamp(i.pow, 5, 100);
     if (ITEMS[i.weapon]) t.weapon = i.weapon;
-    if (t.geist) { t.move = Number.isFinite(i.move) ? clamp(i.move, -1, 1) : 0; if (Math.abs(t.move) > 0.1) this.spukT = 7; return; }   // Geister gleiten stufenlos
-    t.move = i.move > 0 ? 1 : i.move < 0 ? -1 : 0;
+    if (t.geist) { t.move = Number.isFinite(i.move) ? clamp(i.move, -1, 1) : 0; t.hoch = Number.isFinite(i.hoch) ? clamp(i.hoch, -1, 1) : 0; if (Math.abs(t.move) + Math.abs(t.hoch) > 0.1) this.spukT = 7; return; }   // Geister gleiten stufenlos
+    t.move = i.move > 0 ? 1 : i.move < 0 ? -1 : 0; t.hoch = i.hoch > 0 ? 1 : i.hoch < 0 ? -1 : 0;
   }
   cmd(pid, name, ...a) {
     const p = this.player(pid); if (!p || (this.paused && this.phase === 'battle')) return;
@@ -261,9 +262,11 @@ class Match {
     switch (name) {
       case 'fire':
         if (t?.geist && this.phase === 'battle') { this.spukT = 7; this.sim.spuk(t); }
-        else if (t && this.phase === 'battle') { this.input(pid, { ang: a[1], pow: a[2], weapon: a[0], move: t.move }); this.sim.fire(t, a[0]); if (this.sim.live) this.calm = 0; }
+        else if (t && this.phase === 'battle') { this.input(pid, { ang: a[1], pow: a[2], weapon: a[0], move: t.move, hoch: t.hoch }); this.sim.fire(t, a[0]); if (this.sim.live) this.calm = 0; }
         break;
       case 'use': if (t?.geist && this.phase === 'battle') { this.spukT = 7; this.sim.drehe(t); } else if (t && this.phase === 'battle') this.sim.use(t, a[0]); break;
+      case 'seil': if (t && !t.geist && this.phase === 'battle' && Number.isFinite(a[0])) this.sim.seil(t, clamp(a[0], -180, 360), a[1] ? 1 : 0); break;
+      case 'zuend': if (t && this.phase === 'battle' && this.sim.welt) this.sim.zuend(t); break;
       case 'buy': if (this.phase === 'shop' && this._buy(p, a[0])) this._inv(p); break;
       case 'back': if (this.phase === 'shop' && this._refund(p, a[0])) this._inv(p); break;
       case 'ready': if (['shop', 'schuss', 'szene'].includes(this.phase) && p.ready !== !!a[0]) { p.ready = !!a[0]; this._roster(); this._checkReady(); } break;
@@ -290,7 +293,7 @@ class Match {
         this.acc -= TICK;
         if (!(this.calm > 0)) for (const p of this.players) if (p.bot) {
           const t = sim.tower(p.id);
-          if (t) p.bot.update(sim, t, this.cfg.attract ? ATTRACT_INV : p.inv, TICK, { fire: id => sim.fire(t, id), use: id => sim.use(t, id) });
+          if (t) p.bot.update(sim, t, this.cfg.attract ? ATTRACT_INV : p.inv, TICK, { fire: id => sim.fire(t, id), use: id => sim.use(t, id), seil: a => sim.seil(t, a), zuend: () => sim.zuend(t) });
         }
         sim.step();
         if (sim.out.length) { const o = sim.out; sim.out = []; for (const ev of o) this._relay(ev); }
@@ -343,7 +346,7 @@ const ATTRACT_INV = { drilling: 9, hopser: 9, fass: 9, brummer: 9, regen: 9, nas
 
 /* Was jedes Gerät über die Partie weiß. Wird nur aus Ereignissen gefüttert. */
 class Model {
-  constructor() { this.cfg = {}; this.players = []; this.invs = {}; this.phase = 'lobby'; this.phaseEnd = 0; this.round = 0; this.live = false; this.last = null; this.final = null; this.preise = []; this.schuss = null; this.uid = ''; this.regel = ''; this.krone = this.narr = -1; this.punkte = [0, 0, 0]; this.siegteam = 0; this.szene = null; this.alle = null; }
+  constructor() { this.cfg = {}; this.players = []; this.invs = {}; this.phase = 'lobby'; this.phaseEnd = 0; this.round = 0; this.live = false; this.last = null; this.final = null; this.preise = []; this.schuss = null; this.uid = ''; this.regel = ''; this.krone = this.narr = -1; this.punkte = [0, 0, 0]; this.siegteam = 0; this.szene = null; this.alle = null; this.welt = 0; }
   get me() { return this.uid ? this.players.find(p => p.uid === this.uid) || null : null; }
   player(id) { return this.players.find(p => p.id === id); }
   apply(ev) {
@@ -354,7 +357,7 @@ class Model {
         break;
       case 'inv': this.invs[ev[1]] = { money: ev[2], inv: { ...ev[3] }, equip: { ...ev[4] } }; break;
       case 'amm': if (this.invs[ev[1]]) this.invs[ev[1]].inv[ev[2]] = ev[3]; break;
-      case 'round': this.round = ev[1]; this.live = false; this.last = null; this.regel = ev[7] || ''; this.krone = ev[8] ?? -1; this.narr = ev[9] ?? -1; break;
+      case 'round': this.round = ev[1]; this.live = false; this.last = null; this.welt = ev[10] || 0; this.regel = ev[7] || ''; this.krone = ev[8] ?? -1; this.narr = ev[9] ?? -1; break;
       case 'hut': this.krone = ev[1]; this.narr = ev[2]; break;
       case 'phase': this.phase = ev[1]; this.phaseEnd = ev[2] ? performance.now() + ev[2] * 1000 : 0; break;
       case 'go': this.live = true; break;
@@ -365,7 +368,7 @@ class Model {
       case 'wetter': this.regel = ev[1]; break;
       case 'sync': {   // voller Abgleich nach Beitritt oder Funkloch
         const s = ev[1]; this.apply(['cfg', s.c]); this.apply(['roster', s.r]);
-        this.round = s.n; this.live = !!s.live; this.last = null; this.punkte = s.tp || [0, 0, 0]; if (s.ro) { this.regel = s.ro[7] || ''; this.krone = s.ro[8] ?? -1; this.narr = s.ro[9] ?? -1; } if (s.f) { this.final = s.f; this.preise = s.fp || []; this.siegteam = s.ft || 0; this.alle = s.fs || null; } if (s.b) this.schuss = s.b; if (s.sz) this.szene = s.sz;
+        this.round = s.n; this.live = !!s.live; this.last = null; this.punkte = s.tp || [0, 0, 0]; if (s.ro) { this.welt = s.ro[10] || 0; this.regel = s.ro[7] || ''; this.krone = s.ro[8] ?? -1; this.narr = s.ro[9] ?? -1; } if (s.f) { this.final = s.f; this.preise = s.fp || []; this.siegteam = s.ft || 0; this.alle = s.fs || null; } if (s.b) this.schuss = s.b; if (s.sz) this.szene = s.sz;
         this.phase = s.p; this.phaseEnd = s.pe ? performance.now() + s.pe : 0; break;
       }
     }

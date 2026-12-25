@@ -6,15 +6,16 @@ const G = 430, VMAX = 1010, TICK = 1 / 60;
 const BODY_W = 30, BODY_H = 92, PIVOT = 62, BARREL = 50, LEGLIFT = 36;
 const SHIELD_R = 80;
 const HOCH = 235, GEIST_V = 270;   // so hoch und so schnell schweben Geister
+const WEITER = 1.2;   // in den Riesenwelten fliegt alles weiter
 const HART = 0.6;   // wie stark der tiefe Boden mit dem Leben mithält
 const rad = d => (d * Math.PI) / 180;
 
 class Sim {
   /* bank: { take(pid,id):bool, damage(src,dst,n,cause), kill(src,dst,cause), loot(pid), geist(pid):bool, tanz(src,dst), huhn(pid), ufo(pid) }
      regel, huehner, ufo, narr: siehe wirbel.js. story: { n: Zahl der Startplätze, platz: [Platz je Spieler, -1 = kommt erst später] }, siehe geschichte.js. players[i].plus/flink: Faktor für Leben und Ladezeit im kleineren Team */
-  constructor({ seed, W, style, players, bank, floodAt = 85, hp = LEBEN0, crates = true, wind0 = 0, regel = '', huehner = 0, ufo = false, narr = -1, story = null }) {
+  constructor({ seed, W, style, players, bank, floodAt = 85, hp = LEBEN0, crates = true, wind0 = 0, regel = '', huehner = 0, ufo = false, narr = -1, story = null, gross = 0 }) {
     this.W = W; this.bank = bank; this.out = [];
-    this.story = story; this.ziel = null; this.fokus = -1; this.terrain = Terrain.generate(seed, W, story ? story.n : players.length, style);
+    this.story = story; this.ziel = null; this.fokus = -1; this.welt = gross > 0; this.vm = VMAX * (this.welt ? WEITER : 1); this.terrain = (this.welt ? Welt : Terrain).generate(seed, W, story ? story.n : players.length, style);
     this.rng = makeRng(seed ^ 0x5bd1e995);
     this.t = 0; this.live = false; this.over = false; this.winner = -1;
     this.water = WATER; this.floodAt = floodAt; this.flooding = false;
@@ -26,7 +27,7 @@ class Sim {
     this.salven = []; this.nr = 0;   // jeder Schuss bekommt eine Nummer; was gerade passiert, zählt für die Nummer in nr
     const order = story ? story.platz : this._shuffle([...players.keys()]);
     this.towers = players.map((p, i) => this._turm(p, order[i] >= 0 ? this.terrain.spawns[order[i]] : -600, order[i] >= 0));
-    this._wirbelStart(huehner, ufo);
+    this._wirbelStart(huehner, ufo); if (this.welt) this._schaetze(Math.round(W / 900));
   }
   /* da: steht schon auf dem Hügel, sonst kommt er erst später */
   _turm(p, x, da) {
@@ -35,10 +36,11 @@ class Sim {
       id: p.id, team: p.team || 0, x, y: this.terrain.foot(x, 22), vx: 0, vy: 0, air: false, fallFrom: 0, jump: false,
       ang: x < this.W / 2 ? 55 : 125, pow: 55, move: 0, hp, maxHp: hp, acc: 0, accSrc: -1, accT: 0,
       shield: 0, shieldT: 0, cool: 0, coolMax: 1, frozen: 0, weapon: 'kugel',
-      legs: !!e.beine, scope: !!e.rohr, chute: !!e.schirm, tempo: (e.lader ? 0.66 : 1) * (p.flink || 1),
+      legs: !!e.beine || this.welt, scope: !!e.rohr, chute: !!e.schirm, tempo: (e.lader ? 0.66 : 1) * (p.flink || 1),
       steam: 100, walking: false, alive: da, geist: false, rx: da ? 0 : -600, lastHit: -1, lastHitT: -99, lastNr: 0,
       gr, grT: gr ? Infinity : 0, stamm: gr, tanz: 0, takt: 0, schritt: 1, ufo: false,
       held: !!this.story && p.team === 1 && !p.fig, bau: 0, hilfe: false, beine: !!e.beine,
+      seil: null, hoch: 0,   // Ninja-Seil, siehe seil.js. hoch: -1 hüpfen oder einholen, 1 Seil auslassen
     };
   }
   _shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (this.rng() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -69,7 +71,7 @@ class Sim {
     if (!this.bank.take(t.id, id)) return false;
     if (t.tanz > 0) t.ang = clamp(t.ang + (this.rng() * 2 - 1) * 17, -30, 210);   // beim Tanzen zielt keiner gerade
     t.cool = t.coolMax = it.reload * t.tempo;
-    const a = rad(t.ang), cx = Math.cos(a), cy = -Math.sin(a), v = (VMAX * Math.max(8, t.pow)) / 100;
+    const a = rad(t.ang), cx = Math.cos(a), cy = -Math.sin(a), v = (this.vm * Math.max(8, t.pow)) / 100;
     const [mx, my] = this.muzzle(t); this._salve(t, id);
     this.emit('fire', t.id, id, Math.round(mx), Math.round(my), Math.round(t.ang * 10) / 10, Math.round(t.pow), this.nr);
     this._abschuss(t, id, mx, my, cx, cy, v); this.nr = 0;
@@ -89,7 +91,7 @@ class Sim {
       }
       return;
     }
-    this._shot(id, t.id, mx, my, cx * v, cy * v);
+    if (this.welt) this._wirf(t, id, mx, my, cx, cy, v); else this._shot(id, t.id, mx, my, cx * v, cy * v);
   }
   /* Buch führen: was aus einem Schuss wird, entscheidet über den Schuss der Runde und die Spaßpreise */
   _salve(t, id) {
@@ -112,8 +114,9 @@ class Sim {
   }
   _stepGeist(t, dt) {
     if (this.live) { t.cool = Math.max(0, t.cool - dt); t.steam = Math.min(100, t.steam + (100 * dt) / SPUK.wind); }
-    t.vx += (t.move * GEIST_V - t.vx) * Math.min(1, dt * 7); t.x += t.vx * dt;
+    t.vx += (t.move * GEIST_V * (this.welt ? 2 : 1) - t.vx) * Math.min(1, dt * 7); t.x += t.vx * dt;
     if (t.x < 30 || t.x > this.W - 30) { t.x = clamp(t.x, 30, this.W - 30); t.vx = 0; }
+    if (this.welt) { t.y = clamp(t.y + t.hoch * GEIST_V * 2 * dt, HIMMEL + 200, this.water - 90); return; }   // in der Riesenwelt schwebt er durch alles hindurch
     let g = this.water; for (let d = -80; d <= 80; d += 40) g = Math.min(g, this.terrain.at(clamp(t.x + d, 0, this.W)));
     t.y += (Math.max(290, g - HOCH) - t.y) * Math.min(1, dt * 2.4);
   }
@@ -171,7 +174,7 @@ class Sim {
     t.acc += dps * dt; t.accSrc = src; t.accCause = cause; t.accNr = this.nr;
   }
   _die(t, src, cause) {
-    Object.assign(t, { alive: false, hp: 0, shield: 0, shieldT: 0, frozen: 0, acc: 0, air: false, jump: false, legs: false, walking: false, gr: 0, tanz: 0, rx: Math.round(t.x) }); if (t.ufo) this._loslassen(t);
+    Object.assign(t, { alive: false, hp: 0, shield: 0, shieldT: 0, frozen: 0, acc: 0, air: false, jump: false, legs: false, walking: false, gr: 0, tanz: 0, seil: null, hoch: 0, rx: Math.round(t.x), ry: Math.round(t.y) }); if (t.ufo) this._loslassen(t);
     // wer jemanden ins Wasser schubst, bekommt den Abschuss; Geister geben ihren an den letzten lebenden Schützen ab
     if ((src < 0 || src === t.id || cause === 'spuk' || this.mates(src, t)) && t.lastHit >= 0 && this.t - t.lastHitT < 9) src = t.lastHit;
     this.bank.kill(src, t.id, cause);
@@ -197,7 +200,7 @@ class Sim {
     for (const t of this.towers) {
       if (!t.alive) continue;
       const k = 1 - this._dist(t, x, y) / R;
-      if (k > 0) this.hurt(t, d * Math.min(1, k * 1.35), src, kind);
+      if (k > 0) { if (this.welt && kind !== 'flamme') this._wucht(t, x, y, r, k); this.hurt(t, d * Math.min(1, k * 1.35), src, kind); }
     }
     this._wirbelBoom(x, y, r, d, src);
     for (const c of this.crates) if (!c.dead && (c.x - x) ** 2 + (c.y - 14 - y) ** 2 < (r + 26) ** 2) this._loot(c, src);
@@ -211,7 +214,7 @@ class Sim {
 
   /* --- Besondere Waffen -------------------------------------------- */
   _beam(t, x, y, cx, cy) {
-    const L = this.W + 900, x1 = Math.round(x + cx * L), y1 = Math.round(y + cy * L);
+    const L = this.welt ? 2600 : this.W + 900, x1 = Math.round(x + cx * L), y1 = Math.round(y + cy * L);
     x = Math.round(x); y = Math.round(y);
     this.emit('beam', t.id, x, y, x1, y1);
     this.op('s', x, y, x1, y1, ITEMS.lanze.r);
@@ -228,7 +231,7 @@ class Sim {
     const it = ITEMS[s.k], x = s.x, y = s.y;
     s.dead = true;
     switch (s.k) {
-      case 'wall': this.emit('mound', Math.round(x), Math.round(y)); this.op('m', Math.round(x), 165, 105); this._liftOut(); break;
+      case 'wall': this.emit('mound', Math.round(x), Math.round(y)); this.op('m', Math.round(x), 165, 105, ...(this.welt ? [Math.round(y)] : [])); this._liftOut(); break;
       case 'feuer': {
         this.explode(x, y, it.r, 14, 'feuer', s.o);
         for (let i = 0; i < 18; i++) {
@@ -247,13 +250,12 @@ class Sim {
       case 'beben': {
         this.explode(x, y, it.r, 16, 'beben', s.o);
         this.emit('quake', Math.round(x), Math.round(y));
-        this.quakes.push({ x, o: s.o, r: 0, hit: new Set(), nr: s.nr });
+        this.quakes.push({ x, y, o: s.o, r: 0, hit: new Set(), nr: s.nr });
         break;
       }
       case 'luftpost': {
-        const dir = this.rng() < 0.5 ? 1 : -1;
-        this.emit('plane', Math.round(x), dir, Math.round(Math.min(...this.alive().map(t => t.y), y) - 330));
-        this.planes.push({ x, dir, t: 0, n: 0, o: s.o, nr: s.nr, y: Math.min(...this.alive().map(t => t.y), y) - 330 });
+        const dir = this.rng() < 0.5 ? 1 : -1; let hoch = y; if (this.welt) for (let d = -400; d <= 400; d += 40) hoch = Math.min(hoch, this.terrain.at(clamp(x + d, 0, this.W))); else hoch = Math.min(...this.alive().map(t => t.y), y);
+        this.emit('plane', Math.round(x), dir, Math.round(hoch - 330)); this.planes.push({ x, dir, t: 0, n: 0, o: s.o, nr: s.nr, y: hoch - 330 });
         break;
       }
       case 'strudel':
@@ -265,8 +267,8 @@ class Sim {
         if (t && t.alive) {
           if (t.ufo) this._loslassen(t);
           const x0 = Math.round(t.x), y0 = Math.round(t.y);
-          t.x = clamp(x, 40, this.W - 40); t.y = this.terrain.foot(t.x, 22); t.air = false; t.vy = t.vx = 0; t.jump = false;
-          this._separate(t);
+          if (this.welt) { t.seil = null; [t.x, t.y] = this._freieStelle(x, y + 40); t.air = true; t.fallFrom = t.y; } else { t.x = clamp(x, 40, this.W - 40); t.y = this.terrain.foot(t.x, 22); t.air = false; } t.vy = t.vx = 0; t.jump = false;
+          if (!this.welt) this._separate(t);
           this.emit('portal', t.id, x0, y0, Math.round(t.x), Math.round(t.y));
         }
         break;
@@ -282,7 +284,7 @@ class Sim {
   }
   /* wer aufgeschüttet wird, steigt mit nach oben */
   _liftOut() {
-    for (const t of this.towers) if (t.alive && !t.air) { const g = this.terrain.foot(t.x, 22); if (g < t.y) t.y = g; }
+    for (const t of this.towers) if (t.alive && !t.air) { const g = this.terrain.fuss(t.x, 22, this.welt ? t.y - 60 : t.y); if (g < t.y && (!this.welt || g > t.y - 200)) t.y = g; }
   }
   _separate(t) {
     for (let k = 0; k < 4; k++) for (const o of this.towers) {
@@ -299,7 +301,7 @@ class Sim {
     this.wind += (this.windGoal - this.wind) * Math.min(1, dt * (orkan ? 1.3 : 0.7));
     if (this.live && !this.over && this.t > this.floodAt) {
       if (!this.flooding) { this.flooding = true; this.emit('flood'); }
-      this.water = Math.max(380, this.water - 9.5 * dt);
+      this.water = this.welt ? Math.max(-1190, this.water - (this.water > -200 ? 15 : 26) * dt) : Math.max(380, this.water - 9.5 * dt);
     }
     for (const t of this.towers) this._stepTower(t, dt);
     const n = this.shots.length;
@@ -331,6 +333,7 @@ class Sim {
     t.walking = false; if (t.gr && (t.grT -= dt) <= 0) { t.gr = t.stamm; if (t.gr) t.grT = Infinity; this.emit('gross', t.id, t.gr); }
     if (t.tanz > 0) this._tanzen(t, dt);
     if (t.ufo) { t.steam = Math.min(100, t.steam + 9 * dt); return; }   // hängt am UFO, das bewegt ihn
+    if (this.welt) { this._bewege(t, dt); return; }
     if (t.air) {
       t.vy += this.g * dt;
       if (!t.jump && t.chute) t.vy = Math.min(t.vy, 95);
@@ -343,14 +346,8 @@ class Sim {
       const g = T.foot(t.x, 22);
       if (t.vy > 0 && t.y >= g) {
         t.y = g; t.air = false; const drop = g - t.fallFrom, v = t.vy; t.vx = t.vy = 0;
-        if (t.jump) {
-          t.jump = false; this.nr = t.sprungNr || 0; this.emit('stomp', t.id, Math.round(t.x), Math.round(t.y));
-          this.crater(Math.round(t.x), Math.round(t.y - 6), 26);
-          for (const o of this.towers) if (o !== t && o.alive && Math.abs(o.x - t.x) < 120 && Math.abs(o.y - t.y) < 110) {
-            this.hurt(o, ITEMS.feder.d * (Math.abs(o.x - t.x) < 66 ? 1.4 : 0.7), t.id, 'feder');
-          }
-          this._separate(t); this.nr = 0;
-        } else if (drop > 16) {
+        if (t.jump) this._stampft(t);
+        else if (drop > 16) {
           this.emit('land', t.id, Math.round(drop));
           if (drop > 62 && !t.chute) { const k = t.lastHit >= 0 && this.t - t.lastHitT < 6; this.nr = k ? t.lastNr : 0; this.hurt(t, Math.min(42, (drop - 62) * 0.24), k ? t.lastHit : -1, 'sturz'); this.nr = 0; }
         }
@@ -371,6 +368,14 @@ class Sim {
     if (t.y > this.water + 30 + (t.legs ? LEGLIFT : 0)) this.drip(t, this.hp * 0.2, dt, -1, 'wasser');
   }
 
+  /* Landung nach der Sprungfeder */
+  _stampft(t) {
+    t.jump = false; this.nr = t.sprungNr || 0; this.emit('stomp', t.id, Math.round(t.x), Math.round(t.y));
+    this.crater(Math.round(t.x), Math.round(t.y - 6), 26);
+    for (const o of this.towers) if (o !== t && o.alive && Math.abs(o.x - t.x) < 120 && Math.abs(o.y - t.y) < 110) this.hurt(o, ITEMS.feder.d * (Math.abs(o.x - t.x) < 66 ? 1.4 : 0.7), t.id, 'feder');
+    this._separate(t); this.nr = 0;
+  }
+
   _hitTower(s, x, y) {
     for (const t of this.towers) {
       if (!t.alive || (t.id === s.o && s.age < 0.3)) continue;
@@ -388,6 +393,7 @@ class Sim {
     if (s.dead) return;
     s.age += dt;
     if (s.k === 'flamme') { this._stepFlame(s, dt); return; }
+    if (this.welt && (LUNTE[s.k] || s.k === 'banini')) { this._stepLunte(s, dt); return; }
     const T = this.terrain;
     // Kräfte
     if (s.mode === 0) {
@@ -414,23 +420,23 @@ class Sim {
       const t = this._hitTower(s, s.x, s.y);
       if (t) { if (s.k === 'portal' || s.k === 'wall') { s.x += s.x < t.x ? -34 : 34; } this._impact(s, t); return; }
       if (this.ufo && this._amUfo(s)) { this._impact(s, null); return; }
-      if (s.x > -4 && s.x < this.W + 4 && s.y >= T.at(s.x)) { this._ground(s); return; }
+      if (s.x > -4 && s.x < this.W + 4 && s.y >= T.boden(s.x, s.y)) { this._ground(s); return; }
       if (s.y > this.water && s.y < this.water + 14 && !s.wet) { s.wet = true; this.emit('splash', Math.round(s.x), Math.round(this.water)); }
     }
     if (s.wet) { const k = Math.exp(-3.2 * dt); s.vx *= k; s.vy *= k; }
     if (s.x < -700 || s.x > this.W + 700 || s.y > FLOOR + 80 || s.age > 16) s.dead = true;
   }
   _ground(s) {
-    const T = this.terrain, sl = T.slope(s.x), flummi = this.regel === 'flummi' && s.k !== 'hopser' && s.n < 2;
+    const T = this.terrain, sl = T.hang(s.x, s.y), flummi = this.regel === 'flummi' && s.k !== 'hopser' && s.n < 2;
     if (flummi || (s.k === 'hopser' && s.n < 4)) {
-      s.n++; const y = T.at(s.x);
+      s.n++; const y = this.welt ? s.y : T.at(s.x), N = this.welt && (T.normale(s.x, s.y, 12) || [0, -1]);
       if (flummi) this.emit('boing', Math.round(s.x), Math.round(y)); else this.explode(s.x, y, 40 - s.n * 2, ITEMS.hopser.d, 'hopser', s.o);
-      const l = Math.sqrt(1 + sl * sl), nx = sl / l, ny = -1 / l, dot = s.vx * nx + s.vy * ny;
+      const l = Math.sqrt(1 + sl * sl), nx = N ? N[0] : sl / l, ny = N ? N[1] : -1 / l, dot = s.vx * nx + s.vy * ny;
       s.vx = (s.vx - 2 * dot * nx) * 0.72; s.vy = (s.vy - 2 * dot * ny) * 0.72;
-      s.vy = Math.min(s.vy, -190); s.y = y - 8; s.age = Math.max(s.age, 0.5);
+      if (N) { s.x += nx * 9; s.y += ny * 9; if (ny < -0.5) s.vy = Math.min(s.vy, -190); } else { s.vy = Math.min(s.vy, -190); s.y = y - 8; } s.age = Math.max(s.age, 0.5);
       return;
     }
-    if (s.k === 'fass') { s.mode = 1; s.y = T.at(s.x) - 9; s.vx = clamp(s.vx * 0.55, -300, 300); s.age = Math.max(0.4, s.age); s.rt = 0; this.emit('bounce', Math.round(s.x), Math.round(s.y)); return; }
+    if (s.k === 'fass') { s.mode = 1; s.y = T.boden(s.x, s.y) - 9; s.vx = clamp(s.vx * 0.55, -300, 300); s.age = Math.max(0.4, s.age); s.rt = 0; this.emit('bounce', Math.round(s.x), Math.round(s.y)); return; }
     if (s.k === 'maulwurf') {
       s.mode = 2; s.rt = 0; const v = Math.sqrt(s.vx * s.vx + s.vy * s.vy) || 1;
       s.vx = (s.vx / v) * 250; s.vy = Math.max(0.35, s.vy / v) * 250; this.emit('dig', Math.round(s.x), Math.round(s.y)); return;
@@ -439,15 +445,15 @@ class Sim {
   }
   _roll(s, dt) {
     const T = this.terrain; s.rt += dt;
-    s.vx += T.slope(s.x) * 520 * dt; s.vx *= 1 - 0.35 * dt; s.vx = clamp(s.vx, -420, 420);
-    s.x += s.vx * dt; s.y = T.at(s.x) - 9; s.vy = 0;
+    s.vx += T.hang(s.x, s.y) * 520 * dt; s.vx *= 1 - 0.35 * dt; s.vx = clamp(s.vx, -420, 420);
+    s.x += s.vx * dt; const g = T.boden(s.x, s.y - 16) - 9; if (this.welt && g - s.y > 20) { s.mode = 0; return; } if (this.welt && s.y - g > 26) { s.vx *= -0.5; s.x += s.vx * dt * 2; return; } s.y = g; s.vy = 0;
     if (s.x < 4 || s.x > this.W - 4) { s.dead = true; return; }
     const t = this._hitTower(s, s.x, s.y - 4);
     if (t || s.rt > 4.5 || (s.rt > 0.6 && Math.abs(s.vx) < 14)) this._impact(s, t);
   }
   _dig(s, dt) {
     s.rt += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 40 * dt;
-    if (s.y < this.terrain.at(s.x) - 6) { s.mode = 0; return; }
+    if (s.y < this.terrain.boden(s.x, s.y) - 6) { s.mode = 0; return; }
     if (s.rt > 0.62 || s.y > FLOOR - 30) this._impact(s, null);
   }
   _seek(s, dt) {
@@ -465,10 +471,10 @@ class Sim {
     if (s.mode === 0) {
       s.vy += this.g * dt; s.x += s.vx * dt; s.y += s.vy * dt;
       if (s.x < 2 || s.x > this.W - 2) { s.dead = true; return; }
-      const g = T.at(s.x); if (s.y >= g && s.vy > 0) { s.mode = 1; s.y = g; s.vx *= 0.35; }
+      const g = T.boden(s.x, s.y); if (s.y >= g && s.vy > 0) { s.mode = 1; s.y = g; s.vx *= 0.35; } else if (this.welt && s.y >= g) { s.y -= s.vy * dt; s.x -= s.vx * dt; s.vy = 40; s.vx *= -0.3; }
     } else {
-      s.vx += T.slope(s.x) * 300 * dt; s.vx *= 1 - 2.4 * dt; s.x = clamp(s.x + s.vx * dt, 2, this.W - 2);
-      const g = T.at(s.x); if (g - s.y > 14) { s.mode = 0; s.vy = 0; } else s.y = g;
+      s.vx += T.hang(s.x, s.y) * 300 * dt; s.vx *= 1 - 2.4 * dt; s.x = clamp(s.x + s.vx * dt, 2, this.W - 2);
+      const g = T.boden(s.x, s.y - 14); if (g - s.y > 14) { s.mode = 0; s.vy = 0; } else s.y = g;
     }
     for (const t of this.towers) if (t.alive && Math.abs(t.x - s.x) < 42 && s.y > t.y - 84 && s.y < t.y + 26) {
       const near = t._burn || 0; t._burn = near + 1; if (near < 3) this.drip(t, 5.2, dt, s.o, 'feuer');
@@ -480,7 +486,8 @@ class Sim {
     for (const t of this.towers) {
       if (!t.alive) continue;
       const dx = h.x - t.x, d = Math.hypot(dx, h.y - (t.y - 40));
-      if (d < 420) {
+      if (this.welt && d < 420 && !t.ufo) { const z = ((1 - d / 420) * 1700 * dt * k) / (d + 1); t.vx += dx * z; t.vy += (h.y - t.y + 40) * z; if (!t.air) { t.air = true; t.y -= 2; } if (d < 130) this.drip(t, 13, dt, h.o, 'strudel'); }
+      else if (d < 420) {
         t.x = clamp(t.x + Math.sign(dx) * Math.min(Math.abs(dx), (1 - d / 420) * 150 * dt * k), 34, this.W - 34);
         if (d < 130) this.drip(t, 13, dt, h.o, 'strudel');
       }
@@ -491,7 +498,7 @@ class Sim {
   _stepQuake(q, dt) {
     q.r += 640 * dt;
     for (const t of this.towers) {
-      if (!t.alive || q.hit.has(t.id) || t.id === q.o || t.ufo || this.mates(q.o, t)) continue;
+      if (!t.alive || q.hit.has(t.id) || t.id === q.o || t.ufo || this.mates(q.o, t) || (this.welt && Math.abs(t.y - q.y) > 520)) continue;
       const d = Math.abs(t.x - q.x);
       if (d < q.r) {
         q.hit.add(t.id); const f = 1 - d / 620; if (f <= 0 || t.air) continue;
@@ -499,7 +506,7 @@ class Sim {
         this.hurt(t, ITEMS.beben.d * (0.4 + 0.8 * f), q.o, 'beben');
       }
     }
-    if (q.r > 620) { q.dead = true; this.op('f', Math.round(q.x), 430); }
+    if (q.r > 620) { q.dead = true; if (!this.welt) this.op('f', Math.round(q.x), 430); }
   }
   _stepPlane(p, dt) {
     p.t += dt;
@@ -509,15 +516,16 @@ class Sim {
   }
   _stepCrates(dt) {
     if (this.live && !this.over && (this.crateT -= dt) < 0) {
-      this.crateT = 15 + this.rng() * 9;
-      if (this.crates.length < 3) {
+      this.crateT = (15 + this.rng() * 9) * (this.welt ? 0.6 : 1);
+      if (this.welt) { const a = this.alive(), t = a[(this.rng() * a.length) | 0]; if (t && this.crates.length < 13) { const x = clamp(t.x + (this.rng() * 2 - 1) * 900, 120, this.W - 120), c = { id: this.nid++, x, y: this.terrain.at(x) - 560, air: true, art: this.rng() < 0.35 ? 1 + ((this.rng() * 2) | 0) : 0 }; this.crates.push(c); this.emit('crate', c.id); } }
+      else if (this.crates.length < 3) {
         const narr = this.rng() < 0.6 && this.tower(this.narr), x = narr?.alive ? clamp(narr.x + (this.rng() * 2 - 1) * 130, 60, this.W - 60) : 90 + this.rng() * (this.W - 180);   // wer die Narrenkappe trägt, hat Glück
         const c = { id: this.nid++, x, y: -160, air: true, art: this.rng() < 0.4 ? 1 + ((this.rng() * 2) | 0) : 0 };
         this.crates.push(c); this.emit('crate', c.id);
       }
     }
     for (const c of this.crates) {
-      const g = this.terrain.at(c.x);
+      const g = this.terrain.boden(c.x, c.y - 8);
       if (c.air) { c.y += 88 * dt; c.x = clamp(c.x + this.wind * 0.35 * dt, 30, this.W - 30); if (c.y >= g) { c.y = g; c.air = false; } }
       else if (c.y < g - 6) c.air = true; else c.y = g;
       if (c.y > this.water + 20) { c.dead = true; this.emit('splash', Math.round(c.x), Math.round(this.water)); continue; }

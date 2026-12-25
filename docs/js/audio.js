@@ -28,7 +28,7 @@ class Sound {
   }
 
   /* Bausteine */
-  _dst(pan, vol, t, dur) { const x = this.ctx, g = x.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); let o = g; if (x.createStereoPanner) { o = x.createStereoPanner(); o.pan.value = clamp(pan * 1.4 - 0.7, -0.8, 0.8); g.connect(o); } o.connect(this.out); return g; }
+  _dst(pan, vol, t, dur) { const x = this.ctx, g = x.createGain(); g.gain.setValueAtTime(Math.max(0.0002, vol * (this.laut ?? 1)), t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); let o = g; if (x.createStereoPanner) { o = x.createStereoPanner(); o.pan.value = clamp(pan * 1.4 - 0.7, -0.8, 0.8); g.connect(o); } o.connect(this.out); return g; }
   tone(type, f0, f1, dur, vol, pan = 0.5, at = 0) { const x = this.ctx, t = x.currentTime + at, o = x.createOscillator(); o.type = type; o.frequency.setValueAtTime(Math.max(20, f0), t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); o.connect(this._dst(pan, vol, t, dur)); o.start(t); o.stop(t + dur + 0.02); }
   hiss(type, f0, f1, dur, vol, pan = 0.5, at = 0, q = 0.8) { const x = this.ctx, t = x.currentTime + at, s = x.createBufferSource(), f = x.createBiquadFilter(); s.buffer = this.noise; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur); s.connect(f); f.connect(this._dst(pan, vol, t, dur)); s.start(t, Math.random()); s.stop(t + dur + 0.02); }
 
@@ -63,6 +63,13 @@ class Sound {
       case 'crate': T('sine', 880, 1100, 0.2, 0.12); T('sine', 1100, 1320, 0.25, 0.12, 0.5, 0.14); break;
       case 'step': T('triangle', 300, 170, 0.05, 0.16, x); N('highpass', 2600, 1500, 0.04, 0.09, x); break;
       case 'voice': { const b = [150, 210, 120, 180, 250, 135][pitch % 6] * hoch; for (let i = 0; i < 3; i++) { T('sawtooth', b * rand(0.95, 1.35), b * rand(0.75, 1.1), 0.1, 0.1, x, i * 0.11); T('sine', b * 3 * rand(0.9, 1.3), b * 2.4, 0.1, 0.1, x, i * 0.11); } break; }
+      case 'seil': N('bandpass', 700, 3200, 0.2, 0.32, x, 0, 1.6); T('triangle', 260, 620, 0.12, 0.12, x); break;
+      case 'seillos': T('triangle', 520, 240, 0.08, 0.14, x); N('highpass', 3000, 1500, 0.06, 0.1, x); break;
+      case 'haken': T('square', 760, 520, 0.05, 0.1, x); T('sine', 1240, 900, 0.16, 0.16, x); N('lowpass', 900, 200, 0.1, 0.3, x); break;
+      case 'hops': T('sine', 210, 430, 0.13, 0.24, x); break;
+      case 'hopp': T('sine', 330, 190, 0.09, 0.2, x); T('triangle', 640, 380, 0.05, 0.08, x); break;
+      case 'halleluja': [[392, 0, 0.36], [523, 0.34, 0.8], [523, 1.12, 0.16], [587, 1.28, 0.16], [659, 1.42, 0.7]].forEach(([f, at, d]) => { for (const [m, v] of [[1, 0.1], [1.26, 0.07], [1.5, 0.07], [2, 0.04]]) { T('triangle', f * m, f * m, d + 0.25, v, x, at); T('sine', f * m * 1.004, f * m, d + 0.25, v * 0.8, x, at); } }); break;
+      case 'maeh': { const p = [1, 1.14, 0.9][Math.abs(pitch) % 3]; for (let i = 0; i < 9; i++) { const f = (430 - i * 9 + (i % 2) * 46) * p; T('sawtooth', f, f * 0.96, 0.06, 0.1, x, i * 0.048); T('square', f * 2, f * 1.9, 0.06, 0.03, x, i * 0.048); } break; }
       case 'horn': [0, 0.55].forEach(d => { T('sawtooth', 147, 147, 0.5, 0.16, 0.5, d); T('sawtooth', 220, 220, 0.5, 0.12, 0.5, d); }); break;
       case 'count': T('square', 330, 330, 0.12, 0.13); T('triangle', 660, 660, 0.16, 0.2); break;
       case 'go': [523, 659, 784].forEach(f => T('sawtooth', f, f, 0.45, 0.09)); N('highpass', 6000, 3000, 0.3, 0.15); break;

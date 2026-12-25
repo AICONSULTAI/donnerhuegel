@@ -34,7 +34,7 @@ class UI {
   }
   _wire() {
     const app = this.app, on = (s, f) => $(s).addEventListener('click', () => { app.audio.play('click'); f(); });
-    on('#btnSolo', () => app.startSolo()); on('#btnDuo', () => app.startDuo()); on('#btnRaum', () => app.openRoom()); on('#btnWeiter', () => app.resume());
+    on('#btnSolo', () => app.startSolo()); on('#btnDuo', () => app.startDuo()); on('#btnRaum', () => app.openRoom()); on('#btnWeiter', () => app.resume()); on('#btnWelt', () => this.weltwahl());
     on('#btnOptionen', () => this.options()); on('#btnHilfe', () => this.help()); on('#btnProfil', () => this.profile());
     on('#lobbyZu', () => app.home()); on('#lobbyStart', () => app.startRoom()); on('#btnNochmal', () => app.again()); on('#btnEnde', () => app.home()); on('#btnMenu', () => this.menu());
     on('#ladenFertig', () => this.shopDone()); on('#spulen', () => app.skip()); on('#schussWeiter', () => this.schussDone()); on('#btnTeilen', () => app.share()); on('#btnWahl', () => this.settings()); this._buchWire(); $('#hud').classList.toggle('tasten', !TOUCH); Keys.onChange = () => this.caps(); this.caps(); this._wheelBar();
@@ -52,10 +52,16 @@ class UI {
     fire.addEventListener('pointermove', e => { if (fire.classList.contains('an')) fire.classList.toggle('weg', off(e)); });
     fire.addEventListener('pointerup', e => up(off(e), e.timeStamp)); for (const n of ['pointercancel', 'lostpointercapture']) fire.addEventListener(n, () => up(true));
     for (const b of document.querySelectorAll('#beine button')) {
-      const stop = () => { b.classList.remove('an'); if (app.seats[0]) app.seats[0].walk = 0; };
-      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('an'); if (app.seats[0]) app.seats[0].walk = +b.dataset.geh; });
+      const [feld, wert] = b.dataset.geh ? ['walk', +b.dataset.geh] : ['hub', +b.dataset.hub];
+      const stop = () => { b.classList.remove('an'); if (app.seats[0] && app.seats[0][feld] === wert) app.seats[0][feld] = 0; };
+      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('an'); if (app.seats[0]) app.seats[0][feld] = wert; });
       for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, stop);
     }
+    $('#seil').append(Art.icon('seil', 52)); $('#seil').addEventListener('pointerdown', e => { e.preventDefault(); app.seil(); });
+    // Karte: antippen zeigt alles, ziehen schaut sich um
+    const karte = $('#karte'); let zug = null; const hin = e => { const [x, y] = app.view.kartenPunkt(karte.firstChild, e.clientX, e.clientY); app.view.schau(x, y); };
+    karte.addEventListener('pointerdown', e => { e.preventDefault(); karte.setPointerCapture(e.pointerId); zug = [e.clientX, e.clientY, false]; }); karte.addEventListener('pointermove', e => { if (!zug) return; if (!zug[2] && Math.hypot(e.clientX - zug[0], e.clientY - zug[1]) > 8) zug[2] = true; if (zug[2]) hin(e); });
+    karte.addEventListener('pointerup', () => { if (zug && !zug[2]) { app.audio.play('click'); app.view.karte(); } zug = null; }); karte.addEventListener('pointercancel', () => { zug = null; });
     // nach Mausklicks soll die Leertaste schießen und nicht den letzten Knopf drücken
     $('#hud').addEventListener('click', () => document.activeElement?.blur?.());
     $('#dialog').addEventListener('cancel', e => { if (this.fang) e.preventDefault(); }); addEventListener('keydown', e => this._catch(e), true);
@@ -100,6 +106,15 @@ class UI {
     const o = this.app.opts; this.dialog([el('h2', {}, 'Partie einstellen'), el('div', { class: 'zweispaltig' }, ...this.fields(o, (k, v) => { o[k] = v; Store.set('opts', o); })),
       el('div', { class: 'reihe' }, el('button', { class: 'btn rot', onclick: () => { this.close(); this.app.startSolo(); } }, 'Losballern'), el('button', { class: 'btn', onclick: () => this.close() }, 'Fertig'))]);
   }
+  /* Advanced: dieselben Schalter wie sonst, dazu die Weltgröße */
+  weltFelder(o, set, multi) { return [this.choice('Größe der Welt', WELTEN.slice(1).map((w, i) => [i + 1, w.n]), () => o.welt, v => set('welt', v)), ...this.fields(o, set, multi)]; }
+  weltwahl() {
+    const app = this.app, o = app.opts.welt, los = f => () => { this.close(); f(); };
+    this.dialog([el('h2', {}, 'Advanced'), el('ul', { class: 'hilfe kurz' }, [['seil', 'Jeder Turm hat ein Ninja-Seil: anhängen, schwingen, loslassen, fliegen.'], ['banane', 'Neu im Arsenal: Super-Banane, Heilige Granate, Dynamit und Schaf.'], ['portal', 'Höhlen, Schluchten und Himmelsinseln. Zoom raus, sonst siehst du nur ein Eckchen.']].map(([id, t]) => el('li', {}, Art.icon(id, 40), el('span', {}, t)))),
+      el('div', { class: 'zweispaltig' }, ...this.weltFelder(o, (k, v) => { o[k] = v; Store.set('opts', app.opts); })),
+      el('div', { class: 'reihe' }, el('button', { class: 'btn rot', id: 'weltAllein', onclick: los(() => app.startWelt()) }, 'Losschwingen'), el('button', { class: 'btn senf', id: 'weltRaum', onclick: los(() => app.openRoom('welt')) }, 'Mit Freunden spielen'))]);
+    $('#dialog').classList.add('breit');
+  }
   profile(taken = [], first) {
     const me = this.app.me, box = el('div', { class: 'turm' }), name = el('input', { class: 'eingabe', id: 'pname', maxlength: 14, value: me.name, autocomplete: 'off', spellcheck: 'false' });
     const turn = d => { me.design = (me.design + d + DESIGNS.length) % DESIGNS.length; paint(); };
@@ -125,8 +140,8 @@ class UI {
     const paint = (p, n) => { this.fang = null; this._keyTable(box, p, n); }, tabs = [['solo', 'Allein und online'], ['duoA', 'Zu zweit: links'], ['duoB', 'Zu zweit: rechts']];
     const slot = (act, i) => { const code = Keys.map[prof][act][i], b = el('button', { type: 'button', class: `taste${code ? '' : ' leer'}`, 'data-akt': act, 'aria-label': `${ACTS.find(a => a[0] === act)[1]}: ${code ? Keys.name(code) : 'keine Taste'}. Ändern`, onclick: () => { if (this.fang) this.fang.b.replaceWith(slot(this.fang.act, this.fang.i)); b.classList.add('wartet'); b.textContent = 'Taste …'; this.fang = { b, prof, act, i, paint }; box.querySelector('.hinweis').textContent = code ? 'Neue Taste drücken. Entf löscht, Esc bricht ab.' : 'Neue Taste drücken. Esc bricht ab.'; } }, code ? Keys.name(code) : '+'); return b; };
     box.replaceChildren(el('h3', {}, 'Tasten'), el('div', { class: 'wahl' }, tabs.map(([p, n]) => el('button', { type: 'button', 'aria-pressed': String(p === prof), onclick: () => { this.app.audio.play('click'); paint(p); } }, n))), el('p', { class: 'hinweis', role: 'status' }, note),
-      el('div', { class: 'zweispaltig tabelle' }, ACTS.map(([act, n]) => el('div', { class: 'zeile' }, el('span', {}, n), slot(act, 0), Keys.map[prof][act].length ? slot(act, 1) : null))),
-      el('p', { class: 'fest' }, prof === 'solo' ? 'Fest belegt: Maus zielt und schießt, Mausrad und 1 bis 9 wählen die Waffe, Esc öffnet das Menü.' : 'Fest belegt: Esc öffnet das Menü.'),
+      el('div', { class: 'zweispaltig tabelle' }, ACTS.filter(([act]) => KEYS0[prof][act]).map(([act, n]) => el('div', { class: 'zeile' }, el('span', {}, n), slot(act, 0), Keys.map[prof][act].length ? slot(act, 1) : null))),
+      el('p', { class: 'fest' }, prof === 'solo' ? 'Fest belegt: Maus zielt und schießt, Mausrad und 1 bis 9 wählen die Waffe, Esc öffnet das Menü. Im Advanced Mode wirft die rechte Maustaste das Seil und das Mausrad zoomt.' : 'Fest belegt: Esc öffnet das Menü.'),
       el('button', { type: 'button', class: 'btn klein', onclick: () => { Keys.reset(prof); this.app.audio.play('click'); paint(prof, 'Alles wieder wie am Anfang.'); } }, 'Zurück auf Werkseinstellung'));
   }
   /* fängt die nächste Taste ab, solange eine neue Belegung gesucht wird */
@@ -138,7 +153,7 @@ class UI {
   }
   /* Tastenkappen auf den Knöpfen */
   caps() {
-    const K = a => Keys.of('solo', a); $('#feuer').dataset.taste = K('fire'); document.querySelectorAll('#beine button').forEach((b, i) => { b.dataset.kappe = K(i ? 'walkR' : 'walkL'); });
+    const K = a => Keys.of('solo', a); $('#feuer').dataset.taste = K('fire'); document.querySelectorAll('#beine button').forEach((b, i) => { b.dataset.kappe = K(['walkL', 'walkR', 'hoch', 'runter'][i]); }); $('#seil').dataset.kappe = K('seil'); $('#karte').dataset.kappe = K('karte');
     for (const b of document.querySelectorAll('.jetzt')) b.dataset.taste = K(b.dataset.id); if (this.duo) this.duoBoard();
   }
   help(back) {
@@ -157,8 +172,11 @@ class UI {
       li('riese', 'Rote Pilze machen dich zum Riesen: Du steckst mehr ein und haust härter zu. Blaue machen dich winzig und flink.'),
       li('krone', `Wer führt, trägt die Krone. Der Abschuss bringt ${KOPFGELD} Taler und einen Extrastern. Wer hinten liegt, trägt die Narrenkappe und bekommt die meisten Kisten.`),
       li('regen', 'Im Abenteuer zieht ihr zu zweit, zu dritt oder zu viert gegen Baron Bumm. Treffen zwei von euch kurz nacheinander denselben Schurken, macht es Doppelwumms. Wer umfällt, wird wieder aufgebaut, und schneller, wenn ein anderer danebensteht.'),
+      li('seil', TOUCH ? 'Advanced: Der Seilknopf wirft den Haken dorthin, wohin das Rohr zeigt, im Laufen schräg nach vorn. Pfeile links und rechts schwingen, hoch und runter ändern die Länge, noch mal Seil lässt los.' : `Advanced: Rechte Maustaste oder ${K('seil')} wirft das Ninja-Seil zur Maus. ${K('walkL')} und ${K('walkR')} schwingen, ${K('hoch')} und ${K('runter')} machen es kürzer und länger, noch mal lässt los.`),
+      li('banane', 'Advanced: Super-Banane werfen, noch mal Feuer, und sie platzt in sechs kleine. Noch mal Feuer: Alle knallen. Auch das Schaf wartet auf dein Zeichen.'),
+      li('portal', TOUCH ? 'Advanced: Mit zwei Fingern zoomst und schiebst du die Welt. Tipp auf die Karte oben zeigt alles.' : `Advanced: Mausrad zoomt, mittlere Maustaste schiebt, ${K('karte')} oder ein Klick auf die Karte zeigt die ganze Welt.`),
       li('brummer', 'Treffer bringen Taler. Zwischen den Runden rüstest du im Zeughaus auf. Abschuss: 1 Stern, Rundensieg: 3 Sterne, im Team 2 für jeden.')),
-    TOUCH ? null : el('div', { class: 'tastenliste' }, key('Zielen', 'Maus', K('left'), K('right')), key('Feuer', 'Maustaste', K('fire')), key('Waffe', 'Mausrad', K('prev'), K('next')), key('Laufen', K('walkL'), K('walkR')), key('Fein zielen und laden', K('fine')), key('Schutzkuppel', K('kuppel')), key('Flickzeug', K('flicken'))),
+    TOUCH ? null : el('div', { class: 'tastenliste' }, key('Zielen', 'Maus', K('left'), K('right')), key('Feuer', 'Maustaste', K('fire')), key('Waffe', 'Mausrad', K('prev'), K('next')), key('Laufen', K('walkL'), K('walkR')), key('Fein zielen und laden', K('fine')), key('Schutzkuppel', K('kuppel')), key('Flickzeug', K('flicken')), key('Ninja-Seil', 'Rechtsklick', K('seil')), key('Springen, Seillänge', K('hoch'), K('runter')), key('Zoom, Karte', 'Mausrad', K('karte'))),
     IOS && !inArtifact() && !navigator.standalone ? el('p', { class: 'merk' }, 'Auf dem iPhone läuft das Spiel im Vollbild, wenn du es über „Teilen“ zum Home-Bildschirm hinzufügst.') : null,
     el('div', { class: 'reihe' }, el('button', { class: 'btn gruen', onclick: () => this.close() }, 'Alles klar'))].filter(Boolean), back);
   }
@@ -179,15 +197,15 @@ class UI {
 
   /* ---------------------------------------------------------- Lobby --- */
   lobby() {
-    const app = this.app, m = this.model, host = app.isHost, G = m.cfg.geschichte ? 1 : 0; if (this.screen !== 'lobby') { this.show('lobby'); this.lobbyFor = null; }
-    const key = app.code + host + app.shareUrl + (G && 'g') + (G && !host ? m.cfg.kapitel : '');
+    const app = this.app, m = this.model, host = app.isHost, G = m.cfg.geschichte ? 1 : 0, W = !G && m.cfg.welt ? 1 : 0; if (this.screen !== 'lobby') { this.show('lobby'); this.lobbyFor = null; }
+    const key = app.code + host + app.shareUrl + (G && 'g') + (W && 'w') + (G && !host ? m.cfg.kapitel : W && !host ? m.cfg.welt : '');
     if (this.lobbyFor !== key) {
-      this.lobbyFor = key; $('#codeGross').textContent = app.code; $('#lobbyTitel').textContent = G ? 'Abenteuer' : host ? 'Dein Raum' : 'Raum ' + app.code; $('#lobbyStart').textContent = G ? 'Abenteuer starten' : 'Runde starten';
+      this.lobbyFor = key; $('#codeGross').textContent = app.code; $('#lobbyTitel').textContent = G ? 'Abenteuer' : W ? 'Advanced' : host ? 'Dein Raum' : 'Raum ' + app.code; $('#lobbyStart').textContent = G ? 'Abenteuer starten' : 'Runde starten';
       const qr = app.shareUrl && QR.canvas(app.shareUrl, 150); $('#qr').replaceChildren(...(qr ? [qr] : []));
       $('#codeHilfe').textContent = app.shareHint; $('#btnTeilen').hidden = !app.shareUrl || inArtifact(); $('#btnTeilen').textContent = TOUCH && navigator.share ? 'Freunde einladen' : 'Link kopieren'; document.querySelector('claude-share').hidden = !inArtifact();
       const w = $('#lobbyWahl'); w.replaceChildren();
-      if (host) { w.append(this.choice('Was spielt ihr', [[0, 'Schlacht'], [1, 'Abenteuer']], () => G, v => app.setModus(v)), ...(G ? this.buchFelder() : this.fields(app.opts.raum, (k, v) => app.setRoom(k, v), true)), this.choice('Dieses Gerät', [[false, 'spielt mit'], [true, 'zeigt nur das Bild']], () => app.watch, v => app.setWatch(v))); }
-      else w.append(...(G ? [el('div', { class: 'feld' }, el('label', {}, `Kapitel ${m.cfg.kapitel}: ${KAPITEL[m.cfg.kapitel].n}`), mitZahl(KAPITEL[m.cfg.kapitel].auftrag, m.cfg.kapitel, this.helden().length))] : []), el('div', { class: 'feld' }, el('label', {}, 'Deine Steuerung'), TOUCH ? 'Zum Zielen auf dem Bild ziehen. Roten Knopf halten lädt, loslassen schießt. Über die Waffen wischen wechselt sie.' : `Das Rohr folgt der Maus. Maustaste oder ${Keys.of('solo', 'fire')} halten lädt, loslassen schießt. Das Mausrad wechselt die Waffe, ${Keys.of('solo', 'walkL')} und ${Keys.of('solo', 'walkR')} laufen.`), el('button', { class: 'btn', onclick: () => this.settings() }, 'Steuerung einstellen'));
+      if (host) { w.append(this.choice('Was spielt ihr', [[0, 'Schlacht'], [1, 'Abenteuer'], [2, 'Advanced']], () => (W ? 2 : G), v => app.setModus(v)), ...(G ? this.buchFelder() : W ? this.weltFelder(app.opts.welt, (k, v) => app.setRoom(k, v), true) : this.fields(app.opts.raum, (k, v) => app.setRoom(k, v), true)), this.choice('Dieses Gerät', [[false, 'spielt mit'], [true, 'zeigt nur das Bild']], () => app.watch, v => app.setWatch(v))); }
+      else w.append(...(G ? [el('div', { class: 'feld' }, el('label', {}, `Kapitel ${m.cfg.kapitel}: ${KAPITEL[m.cfg.kapitel].n}`), mitZahl(KAPITEL[m.cfg.kapitel].auftrag, m.cfg.kapitel, this.helden().length))] : W ? [el('div', { class: 'feld' }, el('label', {}, `Welt: ${WELTEN[m.cfg.welt].n}`), TOUCH ? 'Riesenwelt mit Ninja-Seil. Der Seilknopf hängt dich an, die Pfeile schwingen, noch mal Seil lässt los. Zwei Finger zoomen.' : `Riesenwelt mit Ninja-Seil. Rechte Maustaste oder ${Keys.of('solo', 'seil')} hängt dich an, noch mal lässt los. Das Mausrad zoomt.`)] : []), el('div', { class: 'feld' }, el('label', {}, 'Deine Steuerung'), TOUCH ? 'Zum Zielen auf dem Bild ziehen. Roten Knopf halten lädt, loslassen schießt. Über die Waffen wischen wechselt sie.' : `Das Rohr folgt der Maus. Maustaste oder ${Keys.of('solo', 'fire')} halten lädt, loslassen schießt. ${W ? `${Keys.of('solo', 'prev')} und ${Keys.of('solo', 'next')} wechseln` : 'Das Mausrad wechselt'} die Waffe, ${Keys.of('solo', 'walkL')} und ${Keys.of('solo', 'walkR')} laufen.`), el('button', { class: 'btn', onclick: () => this.settings() }, 'Steuerung einstellen'));
       $('#lobbyStart').hidden = !host;
     }
     const mine = app.uids, art = m.cfg.teams || 0, zeile = p => {
@@ -199,7 +217,7 @@ class UI {
   }
 
   /* ------------------------------------------------------- Gefecht --- */
-  battle() { if (this.screen !== 'hud') this.show('hud'); this.count = 0; this.floodT = 0; this.duo = this.app.seats.length > 1; $('#uhr').classList.remove('flut'); $('#uhr').textContent = ''; $('#regel').textContent = this.model.cfg.geschichte ? '' : REGELN[this.model.regel]?.n || ''; $('#regel').className = this.zielV = ''; $('#duo').hidden = !this.duo; $('#ansage').classList.remove('klein'); this.chips(); this.arms(); this.resize(); }
+  battle() { if (this.screen !== 'hud') this.show('hud'); this.count = 0; this.floodT = 0; this.duo = this.app.seats.length > 1; $('#uhr').classList.remove('flut'); $('#uhr').textContent = ''; $('#regel').textContent = this.model.cfg.geschichte ? '' : REGELN[this.model.regel]?.n || ''; $('#regel').className = this.zielV = ''; $('#duo').hidden = !this.duo; $('#hud').classList.toggle('welt', !!this.model.welt); $('#karte').hidden = !this.model.welt; $('#ansage').classList.remove('klein'); this.chips(); this.arms(); this.resize(); }
   resize() { const v = this.app.view, own = this.screen === 'hud' && this.app.seats.length; v.inset = this.screen === 'titel' ? (v.portrait ? (innerHeight - $('#menu').getBoundingClientRect().top + 14) / 0.62 : innerHeight < 560 ? 120 : 110) : !own ? 0 : v.portrait ? 330 : innerHeight < 560 ? 58 : 82; $('#drehen').hidden = !(this.screen === 'hud' && v.portrait && innerWidth < 700 && !Store.get('drehen', 0)); $('#hud').classList.toggle('dreh', !$('#drehen').hidden); $('#hud').classList.toggle('links', TOUCH && !!this.app.wahl?.links); if (own && !this.duo && $('#waffen').children.length) { this.arms(); const b = $('#waffen [aria-selected=true]'); if (b) { this.rollT = performance.now() + 400; $('#waffen').scrollLeft = this._mid(b); } } }
   chips() {
     // Köpfe statt Namen: die Namen stehen schon über den Türmen. Der Balken zeigt das Leben, auch von Türmen außerhalb des Bildes.
@@ -278,14 +296,24 @@ class UI {
     const s = app.seats[0], t = s && S.towers.find(q => q.id === s.pid), on = !!(t && t.alive && m.live), spukt = !!app.geist(s), raus = app.seats.length > 0 && app.seats.every(q => app.dead.has(q.pid)) && m.live;
     if (spukt !== this.spukt) { this.spukt = spukt; this.gaugeV = ''; $('#hud').classList.toggle('spukt', spukt); this.arms(); }
     $('#feuer').hidden = $('#sofort').hidden = !t || !(t.alive || spukt) || this.duo; $('#lade').hidden = !t || !t.alive || this.duo; $('#beine').hidden = !(t && (spukt || (t.alive && t.legs))) || this.duo;
+    $('#seil').hidden = !m.welt || !t?.alive; if (m.welt) { if (now > (this.karteT || 0)) { this.karteT = now + 90; app.view.malKarte($('#karte').firstChild, S, app.seats.map(q => q.pid)); } const h = !!t?.seil; if (h !== this.haengt) { this.haengt = h; $('#seil').classList.toggle('haengt', h); } $('#seil').classList.toggle('leer', !!t && !t.seil && t.steam < SEIL.dampf); }
     $('#spulen').hidden = !raus || app.multi || !!m.cfg.geschichte; if (raus && !app.multi) { const x = app.src.speed > 1 ? 'Wieder normal' : 'Vorspulen'; if ($('#spulen').textContent !== x) $('#spulen').textContent = x; }
     if (t && !this.duo) {
       if (spukt) { const w = Math.round(t.steam / 2) * 2, b = $('#sofort .wind'); if (b && w !== this.puste) { this.puste = w; b.style.setProperty('--p', w + '%'); b.classList.toggle('leer', w < 100); } }
-      const o = t.cool > 0 ? Math.round((t.cool / t.coolMax) * 100) : 0, c = s.held ? s.c : 0, F = $('#feuer'), key = `${o}|${Math.round(c * 200)}|${s.mark.toFixed(2)}|${on}|${!!s.shot}|${s.held}`;
-      if (key !== this.gaugeV) { this.gaugeV = key; $('#ring').style.strokeDashoffset = o; $('#glut').style.strokeDasharray = `${c * 75} 200`; $('#glut').style.stroke = mix('#f4b41f', '#ff5a3c', c); $('#marke').style.transform = `rotate(${-135 + s.mark * 270}deg)`; F.classList.toggle('laedt', o > 0 || !(on || spukt)); F.classList.toggle('druck', s.held); F.classList.toggle('wartet', !!s.shot && !s.held); $('#feuer span').textContent = s.held ? String(Math.round(c * 100)) : s.shot ? 'Lädt' : spukt ? 'Bombe' : 'Feuer'; }
+      const o = t.cool > 0 ? Math.round((t.cool / t.coolMax) * 100) : 0, c = s.held ? s.c : 0, F = $('#feuer'), key = `${o}|${Math.round(c * 200)}|${s.mark.toFixed(2)}|${on}|${!!s.shot}|${s.held}|${s.zuend}`;
+      if (key !== this.gaugeV) { this.gaugeV = key; $('#ring').style.strokeDashoffset = o; $('#glut').style.strokeDasharray = `${c * 75} 200`; $('#glut').style.stroke = mix('#f4b41f', '#ff5a3c', c); $('#marke').style.transform = `rotate(${-135 + s.mark * 270}deg)`; F.classList.toggle('laedt', !s.zuend && (o > 0 || !(on || spukt))); F.classList.toggle('zuendet', !!s.zuend); F.classList.toggle('druck', s.held); F.classList.toggle('wartet', !!s.shot && !s.held); $('#feuer span').textContent = s.held ? String(Math.round(c * 100)) : s.zuend ? 'Bumm!' : s.shot ? 'Lädt' : spukt ? 'Bombe' : 'Feuer'; }
       if (t.legs) { $('#dampf i').style.width = t.steam + '%'; $('#dampf').classList.toggle('leer', t.steam < 18); }
     }
     this.tips(t, on, S);
+  }
+  /* Kurzer Seilkurs für die erste Partie im Advanced Mode */
+  weltTipp(s, t, now) {
+    const K = a => Keys.of('solo', a), app = this.app; if (s.zuend) return { schaf: 'Noch mal Feuer: Das Schaf knallt!', banane: 'Noch mal Feuer: Die Banane platzt!' }[s.zuend] || 'Und noch mal Feuer: Bananensalat!'; let n = this.seilTipp ??= Store.get('seiltipps', 0); if (n > 3) return '';
+    const vor = q => { this.seilTipp = n = q; this.seilT = now + 900; Store.set('seiltipps', q); }; if (now < (this.seilT || 0)) return this.tipV;
+    if (n === 0) { if (t.seil?.st === 1) vor(1); return TOUCH ? 'Ninja-Seil! Ziel nach oben und tipp auf den Seilknopf.' : `Ninja-Seil! Ziel auf eine Decke oder Kante und drück die rechte Maustaste oder ${K('seil')}.`; }
+    if (n === 1) { if (t.seil && Math.abs(t.vx || 0) > 260) vor(2); return TOUCH ? 'Schwing mit den Pfeilen. Hoch und runter machen das Seil kürzer und länger.' : `Schwing mit ${K('walkL')} und ${K('walkR')}. ${K('hoch')} macht das Seil kürzer, ${K('runter')} länger.`; }
+    if (n === 2) { if (!t.seil) vor(3); return TOUCH ? 'Noch mal aufs Seil tippen, dann fliegst du!' : 'Im Schwung noch mal drücken, dann fliegst du!'; }
+    const z = app.view.frei?.z; this.z0 ??= z; if (Math.abs(z - this.z0) > 0.05 || app.view.frei?.karte) { vor(4); this.z0 = null; } return TOUCH ? 'Mit zwei Fingern zoomen. Tipp auf die Karte zeigt die ganze Welt.' : `Mausrad zoomt. ${K('karte')} zeigt die ganze Welt, ${K('prev')} und ${K('next')} wechseln die Waffe.`;
   }
   tips(t, on, S) {
     const app = this.app, s = app.seats[0], now = performance.now(), buch = this.model.cfg.geschichte && !this.model.last ? this.buchTipp(s, t, on, S) : ''; let text = '';
@@ -296,13 +324,14 @@ class UI {
     else if (s && app.seats.every(q => app.dead.has(q.pid)) && !this.model.last) {
       const K = a => Keys.of('solo', a); if (this.duo) text = 'Beide Türme sind Schutt. Spukt weiter oder spult vor.'; else if (s.spuke < 2) text = TOUCH ? 'Du spukst! Zieh auf dem Bild zum Schweben und wirf Bomben.' : `Du spukst! Schweb mit der Maus oder ${K('walkL')} und ${K('walkR')}. Klick oder ${K('fire')} wirft Bomben.`; else if (s.spuke < 4) text = TOUCH ? 'Der runde Knopf neben „Bombe“ dreht den Wind.' : `${K('kuppel')} dreht den Wind. Gewinnen geht nicht mehr, ärgern schon.`;
     }
+    else if (on && this.model.welt && (text = this.weltTipp(s, t, now))) { /* der Seilkurs geht vor */ }
     else if (on && !this.duo) {
       const K = a => Keys.of('solo', a), many = app.arms(s).length > 1, next = n => { this.tipStep = n; this.tipT = now + 700; };
       if (now < (this.tipT || 0)) text = this.tipV;
       else if (this.tipStep === 0) { text = TOUCH ? 'Zieh auf dem Bild: Das Rohr zeigt zu deinem Finger.' : 'Das Rohr zeigt zur Maus.'; if (s.aimed > 25) next(1); }
       else if (this.tipStep === 1) { text = TOUCH ? 'Halte Feuer gedrückt: je länger, desto weiter. Loslassen schießt.' : `Maustaste oder ${K('fire')} halten: je länger, desto weiter. Loslassen schießt.`; if (s.shots) next(2); }
-      else if (this.tipStep === 2 && many) { text = TOUCH ? 'Andere Waffe? Wisch über die Leiste unten.' : `Andere Waffe? Mausrad drehen oder ${K('prev')} und ${K('next')}.`; if (s.picks) next(3); }
-      else if (this.tipStep >= 2 && this.tipStep < 4 && t.legs) { text = TOUCH ? 'Dein Turm hat Beine! Lauf mit den Pfeilen.' : `Dein Turm hat Beine! Lauf mit ${K('walkL')} und ${K('walkR')}.`; if (t.walking) { this.tipStep = 4; Store.set('tipps2', 4); } }
+      else if (this.tipStep === 2 && many) { text = TOUCH ? 'Andere Waffe? Wisch über die Leiste unten.' : `Andere Waffe? ${this.model.welt ? 'Klick sie an oder drück' : 'Mausrad drehen oder'} ${K('prev')} und ${K('next')}.`; if (s.picks) next(3); }
+      else if (this.tipStep >= 2 && this.tipStep < 4 && t.legs && !this.model.welt) { text = TOUCH ? 'Dein Turm hat Beine! Lauf mit den Pfeilen.' : `Dein Turm hat Beine! Lauf mit ${K('walkL')} und ${K('walkR')}.`; if (t.walking) { this.tipStep = 4; Store.set('tipps2', 4); } }
     }
     if (text !== this.tipV) { this.tipV = text; if (text) $('#tipp').textContent = text; $('#tipp').classList.toggle('da', !!text); }
   }
@@ -318,9 +347,10 @@ class UI {
   /* ------------------------------------------------------ Zeughaus --- */
   shop() {
     this.show('laden'); this.resize(); this.shopSeat = 0; this.bought = {}; this.waiting = false; const m = this.model;
+    const neuheit = id => (ITEMS[id].nur ? ITEMS[id].price : 0);   // im Advanced Mode steht oben, was es nur dort gibt
     $('#ladenTitel').replaceChildren('Zeughaus'); this.cards.clear(); const box = $('#regal');
     $('#gruppen').replaceChildren(...SHOP_GROUPS.map(([g, n]) => el('button', { type: 'button', 'data-g': g, onclick: () => { this.app.audio.play('click'); $('#regal h3[data-g=' + g + ']').scrollIntoView({ block: 'start', behavior: this.app.view.reduced ? 'auto' : 'smooth' }); } }, n)));
-    box.replaceChildren(...SHOP_GROUPS.flatMap(([g, n, t]) => [el('h3', { 'data-g': g }, n, el('small', {}, t)), el('div', { class: 'karten' }, ITEM_IDS.filter(id => ITEMS[id].g === g && ITEMS[id].price).map(id => {
+    box.replaceChildren(...SHOP_GROUPS.flatMap(([g, n, t]) => [el('h3', { 'data-g': g }, n, el('small', {}, t)), el('div', { class: 'karten' }, ITEM_IDS.filter(id => ITEMS[id].g === g && imLaden(id, m.cfg.welt)).sort((a, b) => neuheit(b) - neuheit(a)).map(id => {
       const it = ITEMS[id], hab = el('span', { class: 'hab', hidden: true }), back = el('button', { class: 'zurueck', hidden: true, onclick: () => this.giveBack(id) }, 'Zurück');
       const card = el('button', { class: 'karte', onclick: () => this.buy(id) }, Art.icon(id, 50), el('b', {}, it.n), el('p', {}, it.txt), el('span', { class: 'preis' }, `${taler(it.price)} Taler${it.pack > 1 ? ` für ${it.pack}` : ''}`), hab);
       this.cards.set(id, { card, hab, back }); return el('div', { class: 'huelle' }, card, back);

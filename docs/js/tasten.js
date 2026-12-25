@@ -5,9 +5,11 @@
 const ACTS = [
   ['fire', 'Feuer'], ['fine', 'Fein zielen'], ['left', 'Rohr nach links'], ['right', 'Rohr nach rechts'], ['prev', 'Waffe zurück'], ['next', 'Waffe vor'],
   ['walkL', 'Nach links laufen'], ['walkR', 'Nach rechts laufen'], ['kuppel', 'Schutzkuppel'], ['flicken', 'Flickzeug'],
+  ['seil', 'Ninja-Seil werfen, loslassen'], ['hoch', 'Springen, Seil kürzer'], ['runter', 'Seil länger'], ['karte', 'Ganze Welt zeigen'], ['nah', 'Näher heran'], ['weit', 'Weiter weg'],   // nur im Advanced Mode
 ];
+const PLUS = /^de/i.test(navigator.language || 'de') ? ['BracketRight', 'Slash'] : ['Equal', 'Minus'];   // dort liegen + und -
 const KEYS0 = {
-  solo: { left: ['ArrowLeft'], right: ['ArrowRight'], fine: ['ShiftLeft', 'ShiftRight'], fire: ['Space', 'Enter'], prev: ['KeyQ', 'ArrowUp'], next: ['KeyE', 'ArrowDown'], walkL: ['KeyA'], walkR: ['KeyD'], kuppel: ['KeyF'], flicken: ['KeyR'] },
+  solo: { left: ['ArrowLeft'], right: ['ArrowRight'], fine: ['ShiftLeft', 'ShiftRight'], fire: ['Space', 'Enter'], prev: ['KeyQ', 'ArrowUp'], next: ['KeyE', 'ArrowDown'], walkL: ['KeyA'], walkR: ['KeyD'], kuppel: ['KeyF'], flicken: ['KeyR'], seil: ['KeyC'], hoch: ['KeyW'], runter: ['KeyS'], karte: ['KeyM'], nah: ['NumpadAdd', PLUS[0]], weit: ['NumpadSubtract', PLUS[1]] },
   duoA: { left: ['KeyA'], right: ['KeyD'], fine: ['ShiftLeft'], fire: ['Space'], prev: ['KeyQ', 'KeyW'], next: ['KeyE', 'KeyS'], walkL: ['KeyZ'], walkR: ['KeyX'], kuppel: ['KeyC'], flicken: ['KeyV'] },
   duoB: { left: ['ArrowLeft'], right: ['ArrowRight'], fine: ['ShiftRight'], fire: ['Enter', 'NumpadEnter'], prev: ['KeyO', 'ArrowUp'], next: ['KeyP', 'ArrowDown'], walkL: ['Comma'], walkR: ['Period'], kuppel: ['KeyK'], flicken: ['KeyL'] },
 };
@@ -16,7 +18,7 @@ const Keys = {
   map: {}, layout: null,
   load() {
     const own = Store.get('tasten', {}) || {}; this.map = {};
-    for (const [p, acts] of Object.entries(KEYS0)) { this.map[p] = {}; for (const [a, d] of Object.entries(acts)) { const o = own[p]?.[a]; this.map[p][a] = Array.isArray(o) ? o.filter(c => typeof c === 'string').slice(0, 2) : [...d]; } }
+    for (const [p, acts] of Object.entries(KEYS0)) { this.map[p] = {}; const alle = Object.values(own[p] || {}).flat(); for (const [a, d] of Object.entries(acts)) { const o = own[p]?.[a]; this.map[p][a] = Array.isArray(o) ? o.filter(c => typeof c === 'string').slice(0, 2) : d.filter(c => !alle.includes(c)); } }   // neue Aktionen nehmen einer eigenen Belegung nichts weg
     navigator.keyboard?.getLayoutMap?.().then(m => { this.layout = m; this.onChange?.(); }).catch(() => {});   // nur manche Browser verraten die Beschriftung
   },
   save() { Store.set('tasten', this.map); this.onChange?.(); },

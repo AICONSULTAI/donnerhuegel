@@ -73,6 +73,11 @@ class Terrain {
     return (this.at(x - half) + this.at(x - half * 0.5) + this.at(x) + this.at(x + half * 0.5) + this.at(x + half)) / 5;
   }
   slope(x) { return (this.at(x + 8) - this.at(x - 8)) / 16; }
+  /* Dieselben Fragen mit Höhenangabe. Hier egal, in den Riesenwelten (welt.js) gibt es mehrere Böden übereinander. */
+  boden(x) { return this.at(x); }
+  fuss(x, half) { return this.foot(x, half); }
+  hang(x) { return this.slope(x); }
+  fest(x, y) { return y >= this.at(x); }
 
   _cut(i, a, b) {
     const top = this.h[i];

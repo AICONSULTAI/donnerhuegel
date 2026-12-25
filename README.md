@@ -6,6 +6,7 @@
 - bis zu 6 Leute auf Handys und Laptops, bunt gemischt, über Raumcode oder QR-Code
 - zu zweit an einer Tastatur
 - Abenteuer „Der geklaute Donner“: fünf Kapitel für zwei bis vier Helden, mit Raumcode, zu zweit an einer Tastatur oder allein mit Computerhelfer Krümel. Je mehr Helden, desto zäher die Schurken; wer später kommt, schwebt mitten im Gefecht ein
+- Advanced Mode: Riesenwelten mit Höhlen, Himmelsinseln und Schluchten in drei Größen, Zoom und Karte, jeder Turm mit Ninja-Seil und Beinen, dazu Super-Banane, Heilige Granate, Dynamit und Schaf. Allein gegen Computer oder mit bis zu 6 Leuten im Raum
 - jeder gegen jeden, zwei Teams oder alle Menschen gegen die Computer; Unterzahl bekommt mehr Leben und lädt schneller
 - verrückte Runden: Mondschwere, Meteoritenregen, Nebelsuppe, Orkan, Flummi-Runde, Hühnerhof. Wie oft, stellt man selbst ein
 - explosive Hühner, ein UFO, das Türme entführt, Riesen- und Zwergenpilze, eine Discokugel mit Tanzzwang, Kopfgeld auf die Krone
@@ -13,7 +14,7 @@
 - nach jeder Runde läuft der beste (oder dümmste) Schuss noch einmal in Zeitlupe, zum Schluss gibt es Spaßpreise
 - Leben der Türme einstellbar: wenig (150), normal (300) oder viel (500 Punkte); eine Eisenkugel nimmt 20
 - Einladung per Link, der auch in Chats mit Vorschaubild erscheint; auf dem Handy als App auf den Startbildschirm legbar
-- 25 Dinge im Zeughaus, davon vier, mit denen man die Stellung wechselt: Wanderbeine, Sprungfeder, Portalkugel, Erdwall
+- 25 Dinge im Zeughaus (vier weitere nur im Advanced Mode), davon vier, mit denen man die Stellung wechselt: Wanderbeine, Sprungfeder, Portalkugel, Erdwall
 - 6 Landschaften, Gelände, Grafik, Musik und Geräusche entstehen im Browser
 
 ## Als GitHub-Seite veröffentlichen
@@ -55,6 +56,21 @@ Feuer halten lädt die Kraft, loslassen schießt. Die Reichweite wächst gleichm
 
 Im Abenteuer gilt dieselbe Steuerung. Fällt ein Held um, baut er sich in 20 Sekunden wieder auf; steht ein anderer daneben, geht es zweieinhalbmal so schnell. Treffen zwei Helden kurz nacheinander denselben Schurken, macht es Doppelwumms. Erst wenn alle gleichzeitig liegen, geht das Kapitel von vorn los. Welche Kapitel offen sind, merkt sich jeder Browser selbst.
 
+Im Advanced Mode kommt dazu:
+
+| | Handy | Laptop |
+|---|---|---|
+| Ninja-Seil | Rohr zeigt die Richtung, Seilknopf hängt an, noch mal lässt los | rechte Maustaste zur Maus hin oder C, noch mal lässt los |
+| Schwingen | ◀ ▶ | A D |
+| Seil kürzer, länger | ▲ ▼ | W S |
+| Hüpfen am Boden | ▲ | W |
+| Zoom | zwei Finger | Mausrad, + − |
+| Ausschnitt schieben | zwei Finger | mittlere Maustaste ziehen |
+| ganze Welt zeigen | Karte antippen | M oder Karte anklicken |
+| Banane, Schaf zünden | noch mal Feuer | noch mal Feuer |
+
+Die Waffe wechselt dort nicht per Mausrad, außer der Zeiger steht über der Waffenleiste. Das Seil rechnet der Gastgeber, bei weiten Verbindungen reagiert es für die anderen also etwas später. Zu zweit an einer Tastatur gibt es den Advanced Mode nicht.
+
 Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder im Pausenmenü) umlegen, je zwei pro Aktion. Dort stehen auch Lautstärke, Musik (ab Werk aus), Ladetempo, Vibration und die Anordnung für Linkshänder. Alles bleibt im Browser gespeichert.
 
 ## Aufbau
@@ -62,6 +78,8 @@ Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder
 | Datei in `docs/js` | Aufgabe |
 |---|---|
 | `terrain.js`, `sim.js` | Gelände und Schlacht, läuft nur beim Gastgeber |
+| `welt.js` | die Riesenwelten: Höhlen, Inseln, Überhänge, Krater, Pakete für Nachzügler |
+| `seil.js` | Ninja-Seil, Hüpfen und Fallen, Super-Banane, Granate, Dynamit, Schaf; Computer am Seil |
 | `wirbel.js` | alles Verrückte in der Schlacht: Hühner, UFO, Pilze, Disco, Meteoriten |
 | `items.js` | alle Waffen mit Preisen, Schaden und Texten, dazu Sonderregeln und Teams |
 | `ai.js`, `match.js` | Computergegner, Runden, Geld, Laden |
@@ -69,6 +87,7 @@ Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder
 | `net.js` | Mehrspieler: Direktverbindung, WebSocket oder Claude-Raum |
 | `view.js`, `art.js`, `biomes.js`, `audio.js` | Bild und Ton |
 | `wirbelbild.js` | zeichnet das Verrückte: Hühner, UFO, Hüte, Disco, Nebel, Orkan, Mond |
+| `weltbild.js` | zeichnet die Riesenwelten in Kacheln, dazu Seil, Karte, Zoom und Pfeile am Rand |
 | `geschichtebild.js`, `buch.js` | das Abenteuer im Bild: Kostüme, Baustelle, Blitze; Kapitelwahl, Szenen, Sterne |
 | `film.js` | filmt die Runde auf jedem Gerät mit und zeigt den Schuss der Runde |
 | `ui.js`, `main.js` | Bedienung und Ablauf |
@@ -96,7 +115,7 @@ npm test
 npm run test:browser
 ```
 
-Der Browsertest braucht Playwright und spielt mit einem Laptop und zwei Handys über alle Verbindungswege. Einzelne Teile laufen mit `node tests/browser.test.mjs <teil>`, zum Beispiel `geschichte`; die Liste steht oben in der Datei.
+Der Browsertest braucht Playwright und spielt mit einem Laptop und zwei Handys über alle Verbindungswege. Einzelne Teile laufen mit `node tests/browser.test.mjs <teil>`, zum Beispiel `geschichte` oder `riese`; die Liste steht oben in der Datei.
 
 ## Fremde Bestandteile
 

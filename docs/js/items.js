@@ -23,6 +23,10 @@ const ITEMS = {
   nase:      { n: 'Spürnase',      g: 'schuss', price: 550,  pack: 3, reload: 3.1, r: 60,  d: 25, txt: 'Rakete, die sich den nächsten Gegner sucht.' },
   luftpost:  { n: 'Luftpost',      g: 'schuss', price: 700,  pack: 2, reload: 3.8, r: 56,  d: 20, txt: 'Leuchtsignal. Der Doppeldecker wirft sieben Pakete ab.' },
   strudel:   { n: 'Strudel',       g: 'schuss', price: 800,  pack: 2, reload: 3.9, r: 130, d: 30, txt: 'Verschluckt Erde, Kugeln und Türme.' },
+  schaf:     { n: 'Schaf',         g: 'schuss', price: 350,  pack: 2, reload: 3.0, r: 118, d: 55, nur: 1, txt: 'Läuft los und hüpft über Hindernisse. Noch mal Feuer: Es knallt.' },
+  dynamit:   { n: 'Dynamit',       g: 'schuss', price: 400,  pack: 2, reload: 3.0, r: 150, d: 70, nur: 1, txt: 'Fällt dir vor die Füße, vier Sekunden Lunte. Am besten vom Seil abwerfen.' },
+  granate:   { n: 'Heilige Granate', g: 'schuss', price: 900, pack: 1, reload: 4.4, r: 205, d: 95, nur: 1, txt: 'Hüpft, bleibt liegen, singt. Dann lauf.' },
+  banane:    { n: 'Super-Banane',  g: 'schuss', price: 1000, pack: 1, reload: 4.8, r: 80,  d: 36, nur: 1, txt: 'Noch mal Feuer: Sie platzt in sechs kleine. Und noch mal: Alle knallen.' },
   sonne:     { n: 'Sonnensturz',   g: 'schuss', price: 1200, pack: 1, reload: 4.8, r: 235, d: 110, txt: 'Danach ist da kein Hügel mehr.' },
 
   beine:     { n: 'Wanderbeine',   g: 'gang',   price: 450,  pack: 1, runde: true, txt: 'Dein Turm läuft! Gilt eine Runde, solange Dampf da ist.' },
@@ -41,6 +45,8 @@ const ITEMS = {
 const ITEM_IDS = Object.keys(ITEMS);
 for (const id of ITEM_IDS) ITEMS[id].id = id;
 const FIREABLE = ITEM_IDS.filter(id => ITEMS[id].reload);
+/* nur: gibt es nur im Advanced Mode. Dort hat dafür jeder Turm Beine, die muss keiner kaufen. */
+const imLaden = (id, gross) => ITEMS[id].price > 0 && (gross ? id !== 'beine' : !ITEMS[id].nur);
 /* Wer raus ist, spukt weiter: kleine Bomben, und ab und zu dreht der Geist den Wind.
    wind/start: Sekunden, bis der Wind wieder bzw. zum ersten Mal gedreht werden kann */
 const SPUK = { n: 'Geisterbombe', reload: 3.4, r: 30, d: 9, wind: 14, start: 5 };
@@ -72,7 +78,7 @@ const SHOP_GROUPS = [
 
 /* Alles, was als Objekt durch die Luft fliegt oder am Boden liegt */
 const KINDS = ['kugel', 'drilling', 'hopser', 'fass', 'maulwurf', 'brummer', 'frost', 'feuer', 'regen', 'tropfen',
-  'beben', 'nase', 'luftpost', 'paket', 'strudel', 'sonne', 'portal', 'wall', 'flamme', 'spuk', 'disco', 'meteor'];
+  'beben', 'nase', 'luftpost', 'paket', 'strudel', 'sonne', 'portal', 'wall', 'flamme', 'spuk', 'disco', 'meteor', 'schaf', 'dynamit', 'granate', 'banane', 'banini'];
 
 const EMOTES = ['Daneben!', 'Autsch!', 'Na warte …', 'Hihi!', 'Sitzt!', 'Prost!'];
 

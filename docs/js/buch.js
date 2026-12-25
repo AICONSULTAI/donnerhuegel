@@ -36,7 +36,7 @@ Object.assign(UI.prototype, {
     const app = this.app, o = app.opts.buch, S = Lesezeichen.stand(); o.k = S.st[KAPITEL_N] ? clamp(o.k, 1, KAPITEL_N) : S.frei; const los = f => () => { this.close(); f(); };
     this.dialog([el('h2', {}, 'Der geklaute Donner'), el('p', { class: 'vorspann' }, 'Auf dem Donnerhügel donnert es nicht mehr. Holt ihn euch zurück, zu zweit, zu dritt oder zu viert!'), this.etappen(() => o.k, v => app.setBuch('k', v)),
       this._grad(o),
-      el('div', { class: 'reihe' }, el('button', { class: 'btn rot', id: 'buchRaum', onclick: los(() => app.openRoom(true)) }, 'Zusammen mit Code'), TOUCH ? null : el('button', { class: 'btn senf', id: 'buchDuo', onclick: los(() => app.startStory(true)) }, 'Zu zweit an einer Tastatur'), el('button', { class: 'btn', id: 'buchAllein', onclick: los(() => app.startStory(false)) }, `Allein mit ${HELFER[0]}`))]);
+      el('div', { class: 'reihe' }, el('button', { class: 'btn rot', id: 'buchRaum', onclick: los(() => app.openRoom('buch')) }, 'Zusammen mit Code'), TOUCH ? null : el('button', { class: 'btn senf', id: 'buchDuo', onclick: los(() => app.startStory(true)) }, 'Zu zweit an einer Tastatur'), el('button', { class: 'btn', id: 'buchAllein', onclick: los(() => app.startStory(false)) }, `Allein mit ${HELFER[0]}`))]);
     $('#dialog').classList.add('breit');
   },
   /* Raum: was der Gastgeber einstellt */

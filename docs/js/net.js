@@ -7,7 +7,7 @@
    Jeder schickt nur seinen aktuellen Stand; was ankommen MUSS, bleibt so lange darin,
    bis es quittiert ist. Verlorene Pakete schaden deshalb nicht. */
 
-const PROTO = 7;
+const PROTO = 8;
 const CODE_CHARS = 'BCDFGHJKLMNPRSTVWXZ';
 const newCode = () => Array.from({ length: 4 }, () => CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]).join('');
 const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
@@ -99,13 +99,13 @@ class HostNet {
     this.log.push([++this.seq, this.now(), ev]);
   }
   _sync() {
-    const m = this.m;
+    const m = this.m; let teile = [];
     const s = { c: m._cfg(), r: m.rosterRows(), tp: m.punkte, p: m.phase, pe: m.cfg.multi ? Math.round(Math.max(0, Math.min(m.timer, 999)) * 1000) : 0, n: m.round };
-    if (m.phase === 'battle' || m.phase === 'szene') { s.ro = m.roundEv; s.h = m.sim.terrain.pack(); s.live = m.sim.live && !m.sim.over ? 1 : 0; s.x = m.sim.towers.filter(t => !t.alive).map(t => [t.id, t.rx]); if (!m.L) s.fl = Math.round(Math.max(0, m.sim.floodAt - m.sim.t)); }
+    if (m.phase === 'battle' || m.phase === 'szene') { s.ro = m.roundEv; const h = m.sim.terrain.pack(), gross = Array.isArray(h); s.h = gross ? h.length : h; if (gross) teile = h; s.live = m.sim.live && !m.sim.over ? 1 : 0; s.x = m.sim.towers.filter(t => !t.alive).map(t => (gross ? [t.id, t.rx, t.ry] : [t.id, t.rx])); if (!m.L) s.fl = Math.round(Math.max(0, m.sim.floodAt - m.sim.t)); }
     if (m.phase === 'szene') s.sz = m._szeneDaten();
     if (m.phase === 'schuss') s.b = m.best;
     if (m.phase === 'final') { s.f = m.rang(); s.fp = m.preise(); s.ft = m.L ? 1 : m.siegteam(); if (m.L) s.fs = m.L.alle; }
-    this.event(['sync', s]);
+    this.event(['sync', s]); for (const t of teile) this.event(['gel', t]);   // Riesenwelt: die Krater kommen stückweise hinterher
     // Vorräte getrennt hinterher: volle Lager plus Gelände passen nicht in ein Raum-Paket
     for (const P of this.peers.values()) { const p = P.ack === -1 && m.player(P.pid); if (p) this.event(['inv', p.id, p.money, { ...p.inv }, { ...p.equip }]); }
   }
@@ -118,7 +118,7 @@ class HostNet {
     else if (Number.isInteger(g.k)) { if (g.k !== P.ack) P.prog = performance.now(); P.ack = g.k; P.sync = 0; }
     if (P.pid < 0) return;
     if (this.m.phase === 'lobby') { const p = this.m.player(P.pid); if (p && (g.n !== P.wn || (g.c !== p.color && g.c !== P.wc) || p.design !== g.d)) { P.wc = g.c; P.wn = g.n; this.m.setProfile(P.pid, g.n, g.c, g.d); } }
-    if (Array.isArray(g.i)) this.m.input(P.pid, { ang: g.i[0], pow: g.i[1], weapon: FIREABLE[g.i[2]], move: g.i[3] });
+    if (Array.isArray(g.i)) this.m.input(P.pid, { ang: g.i[0], pow: g.i[1], weapon: FIREABLE[g.i[2]], move: g.i[3], hoch: g.i[4] });
     if (Array.isArray(g.q)) for (const q of g.q) if (Array.isArray(q) && q[0] > P.cmd) { P.cmd = q[0]; if (CLIENT_CMDS.includes(q[1])) this.m.cmd(P.pid, ...q.slice(1, 6)); }
   }
   _seat(peer, P, g) {
@@ -137,7 +137,7 @@ class HostNet {
   snapshot() {
     const s = this.m.sim; if ((this.m.phase !== 'battle' && this.m.phase !== 'szene') || !s) return null; const I = Math.round;
     return [I(s.wind * 10), I(s.water * 10), I(this.m.tempo * 100),
-      s.towers.map(t => [t.id, I(t.x * 10), I(t.y * 10), I(t.ang * 10), I(t.pow), Math.ceil(t.hp), t.maxHp, I(t.shield), I(t.cool * 100), I(t.coolMax * 100), (t.alive && 1) | (t.air && 2) | (t.jump && 4) | (t.legs && 8) | (t.scope && 16) | (t.chute && 32) | (t.walking && 64) | (t.frozen > 0 && 128) | (t.geist && 256) | (t.gr === 1 && 512) | (t.gr === 2 && 1024) | (t.tanz > 0 && 2048) | (t.ufo && 4096) | (t.hilfe && 8192), I(t.steam), I(t.vx), I(t.bau * 10)]),
+      s.towers.map(t => [t.id, I(t.x * 10), I(t.y * 10), I(t.ang * 10), I(t.pow), Math.ceil(t.hp), t.maxHp, I(t.shield), I(t.cool * 100), I(t.coolMax * 100), (t.alive && 1) | (t.air && 2) | (t.jump && 4) | (t.legs && 8) | (t.scope && 16) | (t.chute && 32) | (t.walking && 64) | (t.frozen > 0 && 128) | (t.geist && 256) | (t.gr === 1 && 512) | (t.gr === 2 && 1024) | (t.tanz > 0 && 2048) | (t.ufo && 4096) | (t.hilfe && 8192), I(t.steam), I(t.vx), I(t.bau * 10), ...(t.seil ? [[t.seil.st, ...(t.seil.st ? t.seil.p.flatMap(p => [I(p[0]), I(p[1])]) : [I(t.seil.x), I(t.seil.y)])]] : [])]),
       s.shots.map(q => [q.id, KINDS.indexOf(q.k), q.o, I(q.x), I(q.y), I(q.vx), I(q.vy)]), s.crates.map(k => [k.id, I(k.x), I(k.y), (k.air ? 1 : 0) | (k.art << 1)]),
       s.huehner.map(h => [h.id, I(h.x), I(h.y), h.st | (h.dir < 0 ? 4 : 0)]), s.ufo ? [I(s.ufo.x), I(s.ufo.y), s.ufo.st, s.ufo.ziel] : 0, s.ziel || 0];
   }
@@ -165,9 +165,11 @@ class HostNet {
   }
   close() { if (this.over) return; this.over = true; this.link.send({ v: PROTO, h: 1, bye: 1, t: this.now(), e: [] }); setTimeout(() => this.link.close(), 250); }
 }
-const CLIENT_CMDS = ['fire', 'use', 'buy', 'back', 'ready', 'say', 'team'];
+const CLIENT_CMDS = ['fire', 'use', 'buy', 'back', 'ready', 'say', 'team', 'seil', 'zuend'];
 
 /* ---------------- Mitspieler ---------------- */
+/* Seil aus dem Schnappschuss: [st, x, y, …]. Nur der fliegende Haken bewegt sich. */
+const seilAus = (b, a, k) => { if (!b) return null; const p = []; for (let i = 1; i < b.length; i += 2) p.push([b[i], b[i + 1]]); if (!b[0] && a && !a[0]) p[0] = [lerp(a[1], b[1], k), lerp(a[2], b[2], k)]; return b[0] ? { st: 1, p } : { st: 0, x: p[0][0], y: p[0][1], p: [] }; };
 class ClientNet {
   constructor(link, me, onEvent) {
     this.link = link; this.me = me; this.onEvent = onEvent; this.host = null; this.ack = -1; this.queue = []; this.cmds = []; this.cseq = 0; this.snaps = []; this.off = null; this.pid = -1; this.input = null; this.acc = 0; this.heard = performance.now(); this.lastSent = ''; this.behind = 0; this.joinT = performance.now();
@@ -182,9 +184,9 @@ class ClientNet {
     if (g.s) { const last = this.snaps.at(-1); if (!last || g.t > last.t) { this.snaps.push({ t: g.t, s: g.s }); if (this.snaps.length > 30) this.snaps.shift(); } }
     const mine = g.a && g.a.find(x => x[0] === this.link.id); if (mine) { this.pid = mine[1]; this.cmds = this.cmds.filter(c => c[0] > mine[2]); }
     for (const [seq, t, ev] of g.e || []) {
-      if (this.ack === -1) { if (ev[0] !== 'sync') continue; this.ack = seq; this.queue = [[t, ev]]; this.behind = 0; this.urgent = true; continue; }
+      if (this.ack === -1) { if (ev[0] !== 'sync') continue; this.ack = seq; this.queue = [[t, ev]]; this.gel = ev[1].ro?.[10] ? ev[1].h : 0; this.behind = 0; this.urgent = true; continue; }
       if (seq <= this.ack) continue; if (seq !== this.ack + 1) break;
-      this.ack = seq; this.behind = 0; if (ev[0] && ev[0] !== 'sync') this.queue.push([t, ev]);
+      this.ack = seq; this.behind = 0; if (ev[0] === 'gel' && !(this.gel-- > 0)) continue; if (ev[0] && ev[0] !== 'sync') this.queue.push([t, ev]);
     }
     // es gibt Neues, aber es kommt nicht an: voller Abgleich
     if (this.ack === -1 || g.n <= this.ack) this.behind = 0; else if (!this.behind) this.behind = now; else if (now - this.behind > 1800) { this.behind = 0; this.ack = -1; this.queue = []; this.urgent = true; }
@@ -194,7 +196,7 @@ class ClientNet {
   setInput(i) { this.input = i; }
   _send(force) {
     const i = this.input, o = { v: PROTO, u: this.me.uid, n: this.me.name, c: this.me.color, d: this.me.design, k: this.ack }; if (this.me.watch) o.w = 1;
-    if (i) o.i = [Math.round(i.ang * 10) / 10, Math.round(i.pow * 10) / 10, FIREABLE.indexOf(i.weapon), i.move]; if (this.cmds.length) o.q = this.cmds.slice(0, 20);
+    if (i) o.i = [Math.round(i.ang * 10) / 10, Math.round(i.pow * 10) / 10, FIREABLE.indexOf(i.weapon), i.move, i.hoch || 0]; if (this.cmds.length) o.q = this.cmds.slice(0, 20);
     const s = JSON.stringify(o); if (force || s !== this.lastSent || this.idle > 1.2) { this.lastSent = s; this.idle = 0; this.link.send(o); }
   }
   tick(dt) {
@@ -210,7 +212,7 @@ class ClientNet {
   state() {
     const rt = this.renderTime(), S = this.snaps; if (!S.length) return null; while (S.length > 2 && S[1].t <= rt) S.shift();
     const a = S[0], b = S[1] || a, u = b === a ? 0 : clamp((rt - a.t) / (b.t - a.t), 0, 1.25), A = a.s, B = b.s, over = clamp((rt - b.t) / 1000, 0, 0.15);
-    const towers = B[3].map(r => { const p = A[3].find(q => q[0] === r[0]) || r, far = Math.abs(p[1] - r[1]) > 900, k = far ? 1 : Math.min(u, 1), f = r[10]; return { id: r[0], x: lerp(p[1], r[1], k) / 10, y: lerp(p[2], r[2], k) / 10, ang: lerp(p[3], r[3], k) / 10, pow: lerp(p[4], r[4], k), hp: u < 0.99 && r[5] < p[5] ? p[5] : r[5], maxHp: r[6], shield: r[7], cool: Math.max(0, lerp(p[8] < r[8] - 5 ? r[8] : p[8], r[8], k) / 100), coolMax: r[9] / 100 || 1, alive: u < 0.99 ? !!(p[10] & 1) : !!(f & 1), geist: !!(f & 256), air: !!(f & 2), jump: !!(f & 4), legs: !!(f & 8), scope: !!(f & 16), chute: !!(f & 32), walking: !!(f & 64), frozen: f & 128 ? 1 : 0, gr: f & 512 ? 1 : f & 1024 ? 2 : 0, tanz: f & 2048 ? 1 : 0, ufo: !!(f & 4096), hilfe: !!(f & 8192), steam: r[11], vx: r[12], bau: r[13] / 10 }; });
+    const towers = B[3].map(r => { const p = A[3].find(q => q[0] === r[0]) || r, far = Math.abs(p[1] - r[1]) > 900, k = far ? 1 : Math.min(u, 1), f = r[10]; return { id: r[0], x: lerp(p[1], r[1], k) / 10, y: lerp(p[2], r[2], k) / 10, ang: lerp(p[3], r[3], k) / 10, pow: lerp(p[4], r[4], k), hp: u < 0.99 && r[5] < p[5] ? p[5] : r[5], maxHp: r[6], shield: r[7], cool: Math.max(0, lerp(p[8] < r[8] - 5 ? r[8] : p[8], r[8], k) / 100), coolMax: r[9] / 100 || 1, alive: u < 0.99 ? !!(p[10] & 1) : !!(f & 1), geist: !!(f & 256), air: !!(f & 2), jump: !!(f & 4), legs: !!(f & 8), scope: !!(f & 16), chute: !!(f & 32), walking: !!(f & 64), frozen: f & 128 ? 1 : 0, gr: f & 512 ? 1 : f & 1024 ? 2 : 0, tanz: f & 2048 ? 1 : 0, ufo: !!(f & 4096), hilfe: !!(f & 8192), steam: r[11], vx: r[12], bau: r[13] / 10, seil: seilAus(r[14], p[14], k) }; });
     const shots = [], later = new Map(B[4].map(r => [r[0], r]));
     for (const r of A[4]) { const n = later.get(r[0]); if (n) { shots.push({ id: r[0], k: KINDS[r[1]], o: r[2], x: lerp(r[3], n[3], u), y: lerp(r[4], n[4], u), vx: n[5], vy: n[6] }); later.delete(r[0]); } else { const d = Math.max(0, rt - a.t) / 1000; if (d < 0.06) shots.push({ id: r[0], k: KINDS[r[1]], o: r[2], x: r[3] + r[5] * d, y: r[4] + r[6] * d, vx: r[5], vy: r[6] }); } }
     if (b !== a) for (const r of later.values()) if (u > 0.5) { const d = (rt - b.t) / 1000; shots.push({ id: r[0], k: KINDS[r[1]], o: r[2], x: r[3] + r[5] * d, y: r[4] + r[6] * d, vx: r[5], vy: r[6] }); }
