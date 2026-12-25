@@ -2,7 +2,7 @@
 /* Zeichnet den Advanced Mode: Riesenwelten aus Kacheln, freie Kamera mit Zoom, Karte, Ninja-Seil und die neuen Waffen.
    Das Gelände wird je Zoomstufe in Kacheln vorgemalt; nach einem Treffer wird nur der betroffene Fleck neu gemalt. */
 
-const KACHEL = 512, STUFEN = [0.25, 0.5, 1, 2], UEBER = 0.125, HOCHAUS = GRUND - HIMMEL;
+const KACHEL = 512, STUFEN = [0.25, 0.5, 1, 2], UEBER = 0.125, HOCHAUS = GRUND - HIMMEL, KARTE0 = HIMMEL + 90, KARTE1 = 1110;   // Ausschnitt der Karte
 
 Object.assign(View.prototype, {
   /* --- Rundenbeginn --------------------------------------------------- */
@@ -13,26 +13,20 @@ Object.assign(View.prototype, {
     this.noise = this.c.createPattern(this._noiseTile(), 'repeat'); this._weltDekor(seed, T);
     this.falling = 0; this.kacheln = new Map(); this.stufe = -1; this.sofort = 3; this.frei ||= { z: 1 }; Object.assign(this.frei, { karte: false, blick: null });
     for (const s of Array.isArray(packed) ? packed : []) T.entpacke(s); for (const it of this.items) if (it.on && !T.fest(it.x, it.y)) it.on = false; this._killTrees(); this.parts.length = 0;
-    const w = Math.ceil(W * UEBER), h = Math.ceil(HOCHAUS * UEBER); this.ueber = makeCanvas(w, h); this.uc = this.ueber.getContext('2d'); this._rueckwand(w, h); this._flicke(this.uc, UEBER, 0, HIMMEL, [0, HIMMEL, W, GRUND], 4);
+    const w = Math.ceil(W * UEBER), h = Math.ceil(HOCHAUS * UEBER); this.ueber = makeCanvas(w, h); this.uc = this.ueber.getContext('2d'); this._flicke(this.uc, UEBER, 0, HIMMEL, [0, HIMMEL, W, GRUND], 4);
     T.onChange = (x0, y0, x1, y1) => this._schmutz(x0 - 26, y0 - 26, x1 + 26, y1 + 26);
-  },
-  /* die Höhlenwand hinter allem: unscharf und dunkel, ändert sich nie */
-  _rueckwand(w, h) {
-    const k = (this.wand = makeCanvas(w, h)), c = k.getContext('2d'), B = this.B, T = this.terrain, S = this.seed % 5000, X = i => (i / T.n) * w, top = i => (T.h0[i] + 62 + (noise1(i / 60, S) - 0.5) * 70 - HIMMEL) * UEBER;
-    const g = c.createLinearGradient(0, h * 0.35, 0, h); g.addColorStop(0, mix(B.soil[1], INK, 0.46)); g.addColorStop(1, mix(B.soil[3], INK, 0.66)); c.fillStyle = g; c.beginPath(); c.moveTo(0, h); for (let i = 0; i < T.n; i += 6) c.lineTo(X(i), top(i)); c.lineTo(w, h); c.fill();
-    c.globalCompositeOperation = 'source-atop'; const rng = makeRng(this.seed ^ 0x55); for (let i = 0; i < w / 2.4; i++) { const x = rng() * w, y = h * (0.25 + rng() * 0.75), r = 3 + rng() * 15; c.globalAlpha = 0.05 + rng() * 0.08; c.fillStyle = rng() < 0.45 ? mix(B.soil[0], '#fff2dc', 0.2) : '#0d0614'; c.beginPath(); c.ellipse(x, y, r * 1.7, r * 0.7, rng() * 0.6 - 0.3, 0, TAU); c.fill(); } c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
   },
   _weltDekor(seed, T) {
     const rng = makeRng(seed ^ 0x77), B = this.B; this.trees = []; this.items = []; this.flowers = []; this.itemAt = new Map();
     for (let x = 60; x < this.W - 60;) {
       const dicht = fbm1(x / 260, seed % 777, 2); x += 24 + rng() * (dicht > 0.5 ? 50 : 170); if (x > this.W - 60) break; const i = Math.round(x / STEP), s = T.s[i];
       for (let k = 0; k < s.length; k += 3) {
-        const y = s[k], luft = k ? y - s[k - 2] : 999, offen = y < T.h0[i] + 40; if (!offen && rng() < 0.55) continue; if (T.spawns.some((q, j) => Math.abs(q - x) < 74 && Math.abs(T.spawnY[j] - y) < 90) || Math.abs(T.hang(x, y - 4)) > 1.1 || y > WATER - 14 || luft < (offen ? 230 : 110)) continue;
-        const kind = offen ? B.trees[(rng() * B.trees.length) | 0] : 'pilz'; this.trees.push({ x, y, kind, v: (rng() * 6) | 0, s: offen ? (0.5 + rng() * 0.42) * (kind === 'busch' ? 1.05 : 1) : 0.35 + rng() * 0.5, sway: 0, sv: 0, ph: rng() * 6, flip: rng() < 0.5 ? -1 : 1, alive: true, char: 0, tief: !offen });
+        const y = s[k], luft = k ? y - s[k - 2] : 999; if (T.spawns.some((q, j) => Math.abs(q - x) < 74 && Math.abs(T.spawnY[j] - y) < 90) || Math.abs(T.hang(x, y - 4)) > 1.1 || y > WATER - 14 || luft < 230) continue;
+        const kind = B.trees[(rng() * B.trees.length) | 0]; this.trees.push({ x, y, kind, v: (rng() * 6) | 0, s: (0.5 + rng() * 0.42) * (kind === 'busch' ? 1.05 : 1), sway: 0, sv: 0, ph: rng() * 6, flip: rng() < 0.5 ? -1 : 1, alive: true, char: 0 });
       }
     }
     for (let i = 0; i < this.W / 7; i++) {
-      const x = 20 + rng() * (this.W - 40), y = T.h0[Math.round(x / STEP)] - 700 + rng() * 1500, r = rng(), type = r < 0.9 ? 'stein' : ['knochen', 'schaedel', 'ammonit', 'krug', 'stiefel', 'truhe', 'saurier'][(rng() * 7) | 0], q = type === 'stein' ? 5 + rng() * 15 : type === 'saurier' ? 34 : 15; if (y > 1060 || T.normale(x, y, q + 7)?.[2] !== 16) continue;
+      const x = 20 + rng() * (this.W - 40), y = T.s[Math.round(x / STEP)].at(-3) + 30 + rng() * 420, r = rng(), type = r < 0.9 ? 'stein' : ['knochen', 'schaedel', 'ammonit', 'krug', 'stiefel', 'truhe', 'saurier'][(rng() * 7) | 0], q = type === 'stein' ? 5 + rng() * 15 : type === 'saurier' ? 34 : 15; if (y > 1070 || T.normale(x, y, q + 7)?.[2] !== 16) continue;
       this.items.push({ x, y, type, r: q, rot: rng() * 6, v: (rng() * 5) | 0, on: true });
     }
   },
@@ -62,8 +56,8 @@ Object.assign(View.prototype, {
     c.lineJoin = 'round'; c.strokeStyle = rgba(INK, 0.3); c.lineWidth = 26; c.stroke(u); c.strokeStyle = rgba(mix(B.soil[2], INK, 0.6), 0.85); c.lineWidth = 9; c.stroke(u); c.strokeStyle = rgba(mix(B.soil[1], INK, 0.55), 0.85); c.lineWidth = 10; c.stroke(kahl); c.globalCompositeOperation = 'source-over';
     // Tropfsteine, solange die Decke unversehrt ist
     if (fein) { c.fillStyle = mix(B.soil[2], INK, 0.35); c.beginPath(); for (let i = Math.max(i0, 1); i <= i1; i++) { if (hash01(i * 37 + this.seed % 997) > 0.045) continue; const s = T.s[i], o = this.s0[i]; for (let k = 1; k < s.length - 2; k += 3) { let ganz = false; for (let q = 1; q < o.length; q += 3) if (o[q] === s[k]) ganz = true; if (!ganz) continue; const x = i * STEP, y = s[k] - 5, h = hash01(i * 91 + k), w = 4 + h * 6; if (s[k + 2] - y < 90) continue; c.moveTo(x - w, y); c.quadraticCurveTo(x - 1, y + 8, x + (h - 0.5) * 4, y + 12 + h * 30); c.quadraticCurveTo(x + 1, y + 8, x + w, y); } } c.fill(); }
-    // Gras oben, Moos in den Höhlen
-    const sonne = B.sun[0] < 0.5 ? 1 : -1, jag = this.jag, farben = [[1, B.turfLo, B.turf, B.turfHi, dick], [3, mix(B.turfLo, INK, 0.45), mix(B.turf, mix(B.soil[2], INK, 0.4), 0.5), mix(B.turfHi, B.soil[2], 0.5), 0.75]];
+    // Gras
+    const sonne = B.sun[0] < 0.5 ? 1 : -1, jag = this.jag, farben = [[1, B.turfLo, B.turf, B.turfHi, dick]];
     for (const [art, lo, mi, hi, d] of farben) {
       const P = [new Path2D(), new Path2D(), new Path2D()]; for (const k of K) {
         const n = k.i.length; for (let j = 0; j < n;) {
@@ -86,9 +80,11 @@ Object.assign(View.prototype, {
     this.ud = this.ud ? [Math.min(this.ud[0], x0), Math.min(this.ud[1], y0), Math.max(this.ud[2], x1), Math.max(this.ud[3], y1)] : [x0, y0, x1, y1];
     const T = this.terrain; for (const it of this.items) if (it.on && it.x > x0 && it.x < x1 && it.y > y0 && it.y < y1 && !T.fest(it.x, it.y)) this._dig(it);
   },
-  _kachel(L, a, b, malen) {
-    const f = STUFEN[L], g = KACHEL / f, X = a * g, Y = HIMMEL + b * g, id = L * 1e6 + a * 1000 + b; let k = this.kacheln.get(id); if (!k) { if (!malen) return null; k = { id, L, X, Y, g, cv: makeCanvas(KACHEL, KACHEL), d: [X, Y, X + g, Y + g] }; k.c = k.cv.getContext('2d'); this.kacheln.set(id, k); }
-    k.t = this.t; if (k.d) { const d = [Math.max(k.d[0], X), Math.max(k.d[1], Y), Math.min(k.d[2], X + g), Math.min(k.d[3], Y + g)]; k.d = null; if (d[2] > d[0] && d[3] > d[1]) this._flicke(k.c, f, X, Y, d, L ? 1 : 2); } return k;
+  /* Eine Kachel wird in vier Streifen gemalt, höchstens so viele je Bild, wie Zeit ist: Eine ganze auf einmal ruckelt am Handy beim Schwingen. `bis` sagt, wie weit sie fertig ist. */
+  _kachel(L, a, b, zeit) {
+    const f = STUFEN[L], g = KACHEL / f, X = a * g, Y = HIMMEL + b * g, id = L * 1e6 + a * 1000 + b; let k = this.kacheln.get(id); if (!k) { if (!(performance.now() < zeit)) return null; k = { id, L, X, Y, g, cv: makeCanvas(KACHEL, KACHEL), d: null, bis: X }; k.c = k.cv.getContext('2d'); this.kacheln.set(id, k); }
+    k.t = this.t; while (k.bis < X + g && performance.now() < zeit) { const x = k.bis; k.bis += g / 4; this._flicke(k.c, f, X, Y, [x, Y, k.bis, Y + g], L ? 1 : 2); }
+    if (k.d) { const d = [Math.max(k.d[0], X), Math.max(k.d[1], Y), Math.min(k.d[2], X + g), Math.min(k.d[3], Y + g)]; k.d = null; if (d[2] > d[0] && d[3] > d[1]) this._flicke(k.c, f, X, Y, d, L ? 1 : 2); } return k;
   },
   /* Kacheln des Ausschnitts; was noch nicht gemalt ist, kommt so lange aus einer gröberen Stufe */
   _drawWelt(c) {
@@ -98,24 +94,23 @@ Object.assign(View.prototype, {
     const f = STUFEN[L], g = KACHEL / f, nx = Math.ceil(this.W / g), ny = Math.ceil(HOCHAUS / g), a0 = Math.max(0, Math.floor(this.vl / g)), a1 = Math.min(nx - 1, Math.floor(this.vr / g)), b0 = Math.max(0, Math.floor((this.vt - HIMMEL) / g)), b1 = Math.min(ny - 1, Math.floor((this.vb - HIMMEL) / g)), t0 = performance.now(); let zeit = this.sofort > 0 ? 400 : 7; if (this.sofort > 0) this.sofort--;
     if (p < 0.13) { c.drawImage(this.ueber, sx(0), sy(HIMMEL), sx(this.W) - sx(0), sy(GRUND) - sy(HIMMEL)); } else {
       for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
-        const da = this.kacheln.has(L * 1e6 + a * 1000 + b), k = this._kachel(L, a, b, da || performance.now() - t0 < zeit), X = a * g, Y = HIMMEL + b * g, x = sx(X), y = sy(Y), w = sx(X + g) - x, h = sy(Y + g) - y; if (k) { c.drawImage(k.cv, x, y, w, h); continue; }
-        let gut = false; for (let l = L - 1; l >= 0 && !gut; l--) { const G = KACHEL / STUFEN[l], A = Math.floor(X / G), Q = Math.floor((Y - HIMMEL) / G), e = this.kacheln.get(l * 1e6 + A * 1000 + Q); if (!e) continue; const z = STUFEN[l]; c.drawImage(e.cv, (X - e.X) * z, (Y - e.Y) * z, g * z, g * z, x, y, w, h); gut = true; }
+        const k = this._kachel(L, a, b, t0 + zeit), X = a * g, Y = HIMMEL + b * g, x = sx(X), y = sy(Y), w = sx(X + g) - x, h = sy(Y + g) - y; if (k && k.bis >= X + g) { c.drawImage(k.cv, x, y, w, h); continue; }
+        let gut = false; for (let l = L - 1; l >= 0 && !gut; l--) { const G = KACHEL / STUFEN[l], A = Math.floor(X / G), Q = Math.floor((Y - HIMMEL) / G), e = this.kacheln.get(l * 1e6 + A * 1000 + Q); if (!e || e.bis < e.X + e.g) continue; const z = STUFEN[l]; c.drawImage(e.cv, (X - e.X) * z, (Y - e.Y) * z, g * z, g * z, x, y, w, h); gut = true; }
         if (!gut) c.drawImage(this.ueber, X * UEBER, (Y - HIMMEL) * UEBER, g * UEBER, g * UEBER, x, y, w, h);
       }
       // übrige Zeit: Nachbarn und die gröbste Stufe vorausmalen, alte Kacheln wegwerfen
-      zeit = Math.min(zeit, 5); const vor = (l, a, b, n, m) => { if (a < 0 || b < 0 || a >= n || b >= m) return; const da = this.kacheln.get(l * 1e6 + a * 1000 + b); if (da) da.t = this.t; else if (performance.now() - t0 < zeit) this._kachel(l, a, b, true); }; for (let a = a0 - 1; a <= a1 + 1; a++) { vor(L, a, b0 - 1, nx, ny); vor(L, a, b1 + 1, nx, ny); } for (let b = b0; b <= b1; b++) { vor(L, a0 - 1, b, nx, ny); vor(L, a1 + 1, b, nx, ny); }
+      zeit = Math.min(zeit, 5); const vor = (l, a, b, n, m) => { if (a >= 0 && b >= 0 && a < n && b < m) this._kachel(l, a, b, t0 + zeit); }, [hin, her] = (this.vorn || 0) < 0 ? [a0 - 1, a1 + 1] : [a1 + 1, a0 - 1]; for (const a of [hin, her]) for (let b = b0; b <= b1; b++) vor(L, a, b, nx, ny); for (let a = a0 - 1; a <= a1 + 1; a++) { vor(L, a, b0 - 1, nx, ny); vor(L, a, b1 + 1, nx, ny); }
       const G = KACHEL / STUFEN[0]; for (let a = 0; a < this.W / G; a++) for (let b = 0; b < HOCHAUS / G; b++) vor(0, a, b, 99, 9); const viel = Math.max(70, (a1 - a0 + 3) * (b1 - b0 + 3) * 1.6); if (this.kacheln.size > viel) { const alt = [...this.kacheln.values()].filter(k => k.L && k.t < this.t - 0.4).sort((u, v) => u.t - v.t); for (const k of alt.slice(0, this.kacheln.size - viel)) { k.cv.width = 0; this.kacheln.delete(k.id); } }
     }
     c.setTransform(p, 0, 0, p, this.ox * d, this.oy * d);
   },
-  _drawWand(c) { c.imageSmoothingEnabled = true; c.drawImage(this.wand, 0, HIMMEL, this.W, HOCHAUS); },
 
   /* --- Kamera ----------------------------------------------------------- */
   zoome(k) { const F = this.frei; if (!this.welt) return; if (F.karte) { F.karte = false; F.z = Math.max(F.z, (this.kleinst * 1.6) / this.base); } F.z = clamp(F.z * k, this.kleinst / this.base, 1.9 / this.base); },
   /* Bild von Hand verschieben, in Bildschirmpunkten; nach kurzer Zeit geht es zurück zum eigenen Turm */
   schwenke(dx, dy, dauer = 3500) { if (!this.welt) return; const F = this.frei, s = this.cam.s; F.blick = { x: clamp(this.cam.x - dx / s, 0, this.W), y: clamp(this.cam.y - dy / s, HIMMEL + 100, 1000), bis: performance.now() + dauer }; F.karte = false; this.cam.x = F.blick.x; this.cam.y = F.blick.y; },
   /* Karte: Weltpunkt unter dem Finger, dorthin schauen */
-  kartenPunkt(cv, px, py) { const r = cv.getBoundingClientRect(), y0 = -1420, y1 = 1120, k = Math.min(r.width / this.W, r.height / (y1 - y0)); return [(px - r.left - (r.width - this.W * k) / 2) / k, (py - r.top - (r.height - (y1 - y0) * k) / 2) / k + y0]; },
+  kartenPunkt(cv, px, py) { const r = cv.getBoundingClientRect(), y0 = KARTE0, y1 = KARTE1, k = Math.min(r.width / this.W, r.height / (y1 - y0)); return [(px - r.left - (r.width - this.W * k) / 2) / k, (py - r.top - (r.height - (y1 - y0) * k) / 2) / k + y0]; },
   schau(x, y) { if (this.welt) { this.frei.karte = false; this.frei.blick = { x: clamp(x, 0, this.W), y: clamp(y, HIMMEL + 100, 1000), bis: performance.now() + 3500 }; } },
   karte(an = !this.frei?.karte) { if (this.welt) { this.frei.karte = an; this.frei.blick = null; } },
   _weltKamera(dt, S, ui) {
@@ -124,22 +119,25 @@ Object.assign(View.prototype, {
     if (F.blick && (performance.now() > F.blick.bis || (los && performance.now() > F.blick.bis - 3000))) F.blick = null;
     if (me) {
       const a = rad(ui.aim?.[me.id]?.ang ?? me.ang), blick = me.alive && !ui.still ? 0.2 : 0; if (!ui.still) this.look = [Math.cos(a), Math.sin(a)]; const l = this.look || [0, 0]; gx = me.x + l[0] * (vw / gs) * 0.2 * (me.alive ? 1 : 0); gy = me.y - 70 - l[1] * (vh / gs) * 0.14 * (me.alive ? 1 : 0); void blick;
-      if (me.air) { gx = me.x + clamp((me.vx || 0) * 0.4, -0.25 * (vw / gs), 0.25 * (vw / gs)); gy = me.y - 90; r = 5.5; } if (me.seil?.st === 1) { const P = me.seil.p[0]; gx = lerp(gx, (me.x + P[0]) / 2, 0.45); gy = lerp(gy, (me.y + P[1]) / 2, 0.45); }
+      this.weit = damp(this.weit || 0, me.air && me.alive ? 1 : 0, 1.8, dt); gs *= 1 - 0.16 * this.weit; this.vorn = damp(this.vorn || 0, me.air ? clamp((me.vx || 0) * 0.42, -0.26 * (vw / gs), 0.26 * (vw / gs)) : 0, 2.2, dt);
+      // Im Flug etwas mehr Überblick, am Seil ein Stück zum Haken hin. Vorausblick und Haken folgen träge, sonst schaukelt das Bild mit.
+      const P = me.seil?.st === 1 && me.alive ? me.seil.p[0] : null, Z = (this.zum ||= [0, 0]); Z[0] = damp(Z[0], P ? clamp((P[0] - me.x) * 0.24, -0.12 * (vw / gs), 0.12 * (vw / gs)) : 0, 2.6, dt); Z[1] = damp(Z[1], P ? clamp((P[1] - me.y) * 0.24, -0.14 * (vh / gs), 0) : 0, 2.6, dt);
+      if (me.air) { gx = me.x + this.vorn + Z[0]; gy = me.y - 90 + Z[1]; r = 6; }
       const mein = !me.air && !ui.still && S.shots.filter(s => s.o === me.id && s.k !== 'flamme' && s.k !== 'tropfen'); if (mein && mein.length) {   // eigener Schuss: Turm und Kugel gemeinsam im Bild
         let x0 = me.x, x1 = me.x, y0 = me.y - 90, y1 = me.y; for (const s of mein) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y); } const f = Math.min(vw / (x1 - x0 + 420), (vh - unten) / (y1 - y0 + 380)); gs = Math.min(gs, Math.max(f, this.base * 0.42, this.kleinst)); gx = (x0 + x1) / 2; gy = (y0 + y1) / 2; r = 4.4;
       }
     } else if (alle.length) { const x0 = Math.min(...alle.map(t => t.x)), x1 = Math.max(...alle.map(t => t.x)), y0 = Math.min(...alle.map(t => t.y)), y1 = Math.max(...alle.map(t => t.y)); gs = Math.min(gs, Math.max(this.kleinst, Math.min(vw / (x1 - x0 + 700), vh / (y1 - y0 + 700)))); gx = (x0 + x1) / 2; gy = (y0 + y1) / 2 - 60; r = 2.4; } else { gx = this.W / 2; gy = 300; }
-    if (F.blick) { gx = F.blick.x; gy = F.blick.y; } if (F.karte) { gs = this.kleinst; gx = this.W / 2; gy = -120; r = 5; }
+    if (F.blick) { gx = F.blick.x; gy = F.blick.y; } if (F.karte) { gs = this.kleinst; gx = this.W / 2; gy = (HIMMEL + 1090) / 2 + (unten / gs) * 0.4; r = 5; }
     if (this.focus) { this.focus.t += dt; const t = S.towers.find(q => q.id === this.focus.id); if (t) { const k = smooth(sat(this.focus.t / 0.8)) * (this.reduced ? 0.4 : 1); gs = lerp(gs, Math.max(this.base * 1.5, 0.62), k); gx = lerp(gx, t.x, k); gy = lerp(gy, t.y - 90, k); } }
     const R = this.regie; if (R) { gs = Math.max(this.base * 1.15, vw / 1150) * R.z; if (this.reduced) gs = this.base; gx = R.x; gy = R.y + ((R.u || 0) - (R.o || 0)) / 2 / gs; r = 5; } else if (!F.karte && !F.blick) gy += ((unten - 40) / 2 / gs) * 0.8;
-    const hx = vw / gs / 2, hy = vh / gs / 2, w = this.W; gx = hx * 2 > w + 400 ? w / 2 : clamp(gx, hx - 200, w - hx + 200); gy = hy * 2 > 2900 ? gy : clamp(gy, HIMMEL - 250 + hy, 1090 + (unten / gs) * 0.8 - hy);
+    const hx = vw / gs / 2, hy = vh / gs / 2, w = this.W; gx = hx * 2 > w ? w / 2 : clamp(gx, hx, w - hx); gy = hy * 2 > HOCHAUS + 160 ? gy : clamp(gy, HIMMEL - 250 + hy, 1090 + (unten / gs) * 0.8 - hy);
     if (cam.init) { cam.s = R ? gs : gs * 0.75; cam.x = gx; cam.y = gy; cam.init = false; this.sofort = 3; } cam.s *= Math.exp(Math.log(gs / cam.s) * (1 - Math.exp(-r * dt))); cam.x = damp(cam.x, gx, r, dt); cam.y = damp(cam.y, gy, r, dt);
   },
   /* --- Übersichtskarte --------------------------------------------------- */
   malKarte(cv, S, meIds) {
     if (!this.welt || !this.ueber) return; const r = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; if (!w) return; if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
-    const c = cv.getContext('2d'), y0 = -1420, y1 = 1120, k = Math.min(w / this.W, h / (y1 - y0)), ox = (w - this.W * k) / 2, oy = (h - (y1 - y0) * k) / 2 - y0 * k; c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h); c.save(); c.translate(ox, oy); c.scale(k, k); c.beginPath(); c.rect(-ox / k, y0 - 200, w / k, y1 - y0 + 400); c.clip();
-    c.drawImage(this.wand, 0, HIMMEL, this.W, HOCHAUS); c.drawImage(this.ueber, 0, HIMMEL, this.W, HOCHAUS); c.fillStyle = rgba(this.B.water[0], 0.75); c.fillRect(-ox / k, this.water, w / k, 1500); const u = 1 / k;
+    const c = cv.getContext('2d'), y0 = KARTE0, y1 = KARTE1, k = Math.min(w / this.W, h / (y1 - y0)), ox = (w - this.W * k) / 2, oy = (h - (y1 - y0) * k) / 2 - y0 * k; c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h); c.save(); c.translate(ox, oy); c.scale(k, k); c.beginPath(); c.rect(-ox / k, y0 - 200, w / k, y1 - y0 + 400); c.clip();
+    c.drawImage(this.ueber, 0, HIMMEL, this.W, HOCHAUS); c.fillStyle = rgba(this.B.water[0], 0.75); c.fillRect(-ox / k, this.water, w / k, 1500); const u = 1 / k;
     for (const q of S.crates || []) { c.fillStyle = q.art ? '#ff8fa0' : '#ffe27a'; c.fillRect(q.x - 1.4 * u, q.y - 2.8 * u, 2.8 * u, 2.8 * u); } c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1.3 * u; c.strokeRect(this.vl, this.vt, this.vr - this.vl, this.vb - this.vt);
     if (this.regel !== 'nebel') for (const s of S.shots) if (s.k !== 'flamme') { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(s.x, s.y, 1.6 * u, 0, TAU); c.fill(); }
     for (const mein of [false, true]) for (const t of S.towers) { if (!t.alive || meIds.includes(t.id) !== mein || (this.sicht && !mein && !this._sieht(t.x, t.y - 46))) continue; const R = this.roster.get(t.id); if (!R) continue; c.fillStyle = COLORS[R.color].c; c.strokeStyle = mein ? '#ffffff' : R.team ? TEAMS[R.team].c : INK; c.lineWidth = (mein ? 1.8 : 1.4) * u; c.beginPath(); c.arc(t.x, t.y - 3 * u, (mein ? 4.6 : 3.8) * u, 0, TAU); c.fill(); c.stroke(); } c.restore();
@@ -156,7 +154,8 @@ Object.assign(View.prototype, {
   },
   /* Wo würde der Haken fassen? */
   _drawHalt(c, t, a) {
-    const T = this.terrain, y = t.y - RUMPF * WUCHS[t.gr || 0][0], w = rad(a), dx = Math.cos(w), dy = -Math.sin(w), l = T.strahl(t.x, y, dx, dy, SEIL.max, 8); if (l < 70 || t.steam < SEIL.dampf) return; const u = 1 / this.cam.s, x = t.x + dx * l, q = y + dy * l; c.strokeStyle = 'rgba(233,201,143,.5)'; c.lineWidth = 1.6 * u; c.setLineDash([2 * u, 9 * u]); c.beginPath(); c.moveTo(t.x + dx * 60, y + dy * 60); c.lineTo(x, q); c.stroke(); c.setLineDash([]);
+    if (!a.da || t.steam < SEIL.dampf) return; const H = this.halt; if (!H || this.t - H.t > 0.2 || Math.hypot(H.x - a.x, H.y - a.y) > 260) this.halt = { x: a.x, y: a.y, t: this.t }; else { const k = 1 - Math.exp(-22 * (this.t - H.t)); H.x += (a.x - H.x) * k; H.y += (a.y - H.y) * k; H.t = this.t; }
+    const u = 1 / this.cam.s, x = this.halt.x, q = this.halt.y, y = t.y - RUMPF * WUCHS[t.gr || 0][0], l = Math.hypot(x - t.x, q - y) || 1, dx = (x - t.x) / l, dy = (q - y) / l; c.strokeStyle = 'rgba(233,201,143,.5)'; c.lineWidth = 1.6 * u; c.setLineDash([2 * u, 9 * u]); c.beginPath(); c.moveTo(t.x + dx * 60, y + dy * 60); c.lineTo(x, q); c.stroke(); c.setLineDash([]);
     for (const [b, col] of [[4.5, INK], [2, '#e9c98f']]) { c.strokeStyle = col; c.lineWidth = b * u; c.beginPath(); c.arc(x, q, 8 * u, 0, TAU); c.moveTo(x - 3 * u, q); c.lineTo(x + 3 * u, q); c.moveTo(x, q - 3 * u); c.lineTo(x, q + 3 * u); c.stroke(); }
   },
   _drawZuender(c, S) {
@@ -196,7 +195,7 @@ Object.assign(View.prototype, {
 /* Object.assign würde Getter sofort auswerten, darum einzeln */
 Object.defineProperties(View.prototype, {
   /* kleinster Zoom: die ganze Welt */
-  kleinst: { get() { return Math.max(0.045, Math.min(this.vw / (this.W + 240), (this.vh - 40) / 2500)); } },
+  kleinst: { get() { return Math.max(0.045, Math.min(this.vw / (this.W + 240), (this.vh - 40) / (HOCHAUS + 40))); } },
   /* so viel größer werden Türme gemalt, wenn weit herausgezoomt ist */
   gross: { get() { return this.welt ? clamp(0.27 / this.cam.s, 1, 2.6) : 1; } },
 });

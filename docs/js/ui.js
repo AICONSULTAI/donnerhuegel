@@ -51,13 +51,16 @@ class UI {
     fire.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add('an'); app.press(app.seats[0], e.timeStamp); });
     fire.addEventListener('pointermove', e => { if (fire.classList.contains('an')) fire.classList.toggle('weg', off(e)); });
     fire.addEventListener('pointerup', e => up(off(e), e.timeStamp)); for (const n of ['pointercancel', 'lostpointercapture']) fire.addEventListener(n, () => up(true));
-    for (const b of document.querySelectorAll('#beine button')) {
-      const [feld, wert] = b.dataset.geh ? ['walk', +b.dataset.geh] : ['hub', +b.dataset.hub];
-      const stop = () => { b.classList.remove('an'); if (app.seats[0] && app.seats[0][feld] === wert) app.seats[0][feld] = 0; };
-      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('an'); if (app.seats[0]) app.seats[0][feld] = wert; });
-      for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, stop);
-    }
-    $('#seil').append(Art.icon('seil', 52)); $('#seil').addEventListener('pointerdown', e => { e.preventDefault(); app.seil(); });
+    // Laufpfeile: Der Daumen darf darauf hin und her rutschen. Rutscht er über den Rand, wandert die Mitte mit, so kehrt man mit einem kleinen Ruck um.
+    const beine = $('#beine'), pfeile = [...beine.querySelectorAll('button')]; let daumen = null, bx = 0, by = 0, br = 60;
+    const geh = (w, h) => { const s = app.seats[0]; if (s) { s.walk = w; s.hub = h; } for (const b of pfeile) b.classList.toggle('an', b.dataset.geh ? +b.dataset.geh === w : +b.dataset.hub === h); };
+    const rutsch = e => {
+      let dx = e.clientX - bx, dy = e.clientY - by; const r = Math.hypot(dx, dy); if (r > br) { bx += dx * (1 - br / r); by += dy * (1 - br / r); dx *= br / r; dy *= br / r; } if (!app.model.welt) { geh(Math.abs(dx) > 5 ? Math.sign(dx) : 0, 0); return; }
+      const l = Math.min(r, br); if (l < br * 0.24) geh(0, 0); else geh(Math.abs(dx) > l * 0.4 ? Math.sign(dx) : 0, Math.abs(dy) > l * 0.58 ? Math.sign(dy) : 0);
+    };
+    beine.addEventListener('pointerdown', e => { if (e.button || daumen !== null) return; e.preventDefault(); const A = pfeile.filter(b => b.offsetWidth).map(b => b.getBoundingClientRect()); daumen = e.pointerId; beine.setPointerCapture(daumen); const x0 = Math.min(...A.map(r => r.left)), x1 = Math.max(...A.map(r => r.right)); bx = (x0 + x1) / 2; by = (Math.min(...A.map(r => r.top)) + Math.max(...A.map(r => r.bottom))) / 2; br = (x1 - x0) * 0.42; rutsch(e); });
+    beine.addEventListener('pointermove', e => { if (e.pointerId === daumen) rutsch(e); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) beine.addEventListener(n, e => { if (e.pointerId === daumen) { daumen = null; geh(0, 0); } });
+    const seil = $('#seil'); seil.append(Art.icon('seil', 52)); seil.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); seil.setPointerCapture(e.pointerId); app.seil(); }); for (const n of ['pointerup', 'pointercancel']) seil.addEventListener(n, () => app.seilAus());
     // Karte: antippen zeigt alles, ziehen schaut sich um
     const karte = $('#karte'); let zug = null; const hin = e => { const [x, y] = app.view.kartenPunkt(karte.firstChild, e.clientX, e.clientY); app.view.schau(x, y); };
     karte.addEventListener('pointerdown', e => { e.preventDefault(); karte.setPointerCapture(e.pointerId); zug = [e.clientX, e.clientY, false]; }); karte.addEventListener('pointermove', e => { if (!zug) return; if (!zug[2] && Math.hypot(e.clientX - zug[0], e.clientY - zug[1]) > 8) zug[2] = true; if (zug[2]) hin(e); });
@@ -110,7 +113,7 @@ class UI {
   weltFelder(o, set, multi) { return [this.choice('Größe der Welt', WELTEN.slice(1).map((w, i) => [i + 1, w.n]), () => o.welt, v => set('welt', v)), ...this.fields(o, set, multi)]; }
   weltwahl() {
     const app = this.app, o = app.opts.welt, los = f => () => { this.close(); f(); };
-    this.dialog([el('h2', {}, 'Advanced'), el('ul', { class: 'hilfe kurz' }, [['seil', 'Jeder Turm hat ein Ninja-Seil: anhängen, schwingen, loslassen, fliegen.'], ['banane', 'Neu im Arsenal: Super-Banane, Heilige Granate, Dynamit und Schaf.'], ['portal', 'Höhlen, Schluchten und Himmelsinseln. Zoom raus, sonst siehst du nur ein Eckchen.']].map(([id, t]) => el('li', {}, Art.icon(id, 40), el('span', {}, t)))),
+    this.dialog([el('h2', {}, 'Advanced'), el('ul', { class: 'hilfe kurz' }, [['seil', 'Jeder Turm hat ein Ninja-Seil: anhängen, schwingen, loslassen, fliegen.'], ['banane', 'Neu im Arsenal: Super-Banane, Heilige Granate, Dynamit und Schaf.'], ['portal', 'Weites Land mit schwebenden Inseln darüber. Zoom raus, sonst siehst du nur ein Eckchen.']].map(([id, t]) => el('li', {}, Art.icon(id, 40), el('span', {}, t)))),
       el('div', { class: 'zweispaltig' }, ...this.weltFelder(o, (k, v) => { o[k] = v; Store.set('opts', app.opts); })),
       el('div', { class: 'reihe' }, el('button', { class: 'btn rot', id: 'weltAllein', onclick: los(() => app.startWelt()) }, 'Losschwingen'), el('button', { class: 'btn senf', id: 'weltRaum', onclick: los(() => app.openRoom('welt')) }, 'Mit Freunden spielen'))]);
     $('#dialog').classList.add('breit');
@@ -172,7 +175,7 @@ class UI {
       li('riese', 'Rote Pilze machen dich zum Riesen: Du steckst mehr ein und haust härter zu. Blaue machen dich winzig und flink.'),
       li('krone', `Wer führt, trägt die Krone. Der Abschuss bringt ${KOPFGELD} Taler und einen Extrastern. Wer hinten liegt, trägt die Narrenkappe und bekommt die meisten Kisten.`),
       li('regen', 'Im Abenteuer zieht ihr zu zweit, zu dritt oder zu viert gegen Baron Bumm. Treffen zwei von euch kurz nacheinander denselben Schurken, macht es Doppelwumms. Wer umfällt, wird wieder aufgebaut, und schneller, wenn ein anderer danebensteht.'),
-      li('seil', TOUCH ? 'Advanced: Der Seilknopf wirft den Haken dorthin, wohin das Rohr zeigt, im Laufen schräg nach vorn. Pfeile links und rechts schwingen, hoch und runter ändern die Länge, noch mal Seil lässt los.' : `Advanced: Rechte Maustaste oder ${K('seil')} wirft das Ninja-Seil zur Maus. ${K('walkL')} und ${K('walkR')} schwingen, ${K('hoch')} und ${K('runter')} machen es kürzer und länger, noch mal lässt los.`),
+      li('seil', TOUCH ? 'Advanced: Der Seilknopf sucht sich selbst den besten Halt, der kleine Ring zeigt ihn. Halten heißt hängen, loslassen heißt fliegen. Kurz tippen hängt dich dauerhaft an, noch mal tippen lässt los. Die Daumenscheibe schwingt und ändert die Länge.' : `Advanced: Rechte Maustaste oder ${K('seil')} wirft das Ninja-Seil zur Maus. ${K('walkL')} und ${K('walkR')} schwingen, ${K('hoch')} und ${K('runter')} machen es kürzer und länger, noch mal lässt los. Wer gedrückt hält, hängt nur so lange.`),
       li('banane', 'Advanced: Super-Banane werfen, noch mal Feuer, und sie platzt in sechs kleine. Noch mal Feuer: Alle knallen. Auch das Schaf wartet auf dein Zeichen.'),
       li('portal', TOUCH ? 'Advanced: Mit zwei Fingern zoomst und schiebst du die Welt. Tipp auf die Karte oben zeigt alles.' : `Advanced: Mausrad zoomt, mittlere Maustaste schiebt, ${K('karte')} oder ein Klick auf die Karte zeigt die ganze Welt.`),
       li('brummer', 'Treffer bringen Taler. Zwischen den Runden rüstest du im Zeughaus auf. Abschuss: 1 Stern, Rundensieg: 3 Sterne, im Team 2 für jeden.')),
@@ -205,7 +208,7 @@ class UI {
       $('#codeHilfe').textContent = app.shareHint; $('#btnTeilen').hidden = !app.shareUrl || inArtifact(); $('#btnTeilen').textContent = TOUCH && navigator.share ? 'Freunde einladen' : 'Link kopieren'; document.querySelector('claude-share').hidden = !inArtifact();
       const w = $('#lobbyWahl'); w.replaceChildren();
       if (host) { w.append(this.choice('Was spielt ihr', [[0, 'Schlacht'], [1, 'Abenteuer'], [2, 'Advanced']], () => (W ? 2 : G), v => app.setModus(v)), ...(G ? this.buchFelder() : W ? this.weltFelder(app.opts.welt, (k, v) => app.setRoom(k, v), true) : this.fields(app.opts.raum, (k, v) => app.setRoom(k, v), true)), this.choice('Dieses Gerät', [[false, 'spielt mit'], [true, 'zeigt nur das Bild']], () => app.watch, v => app.setWatch(v))); }
-      else w.append(...(G ? [el('div', { class: 'feld' }, el('label', {}, `Kapitel ${m.cfg.kapitel}: ${KAPITEL[m.cfg.kapitel].n}`), mitZahl(KAPITEL[m.cfg.kapitel].auftrag, m.cfg.kapitel, this.helden().length))] : W ? [el('div', { class: 'feld' }, el('label', {}, `Welt: ${WELTEN[m.cfg.welt].n}`), TOUCH ? 'Riesenwelt mit Ninja-Seil. Der Seilknopf hängt dich an, die Pfeile schwingen, noch mal Seil lässt los. Zwei Finger zoomen.' : `Riesenwelt mit Ninja-Seil. Rechte Maustaste oder ${Keys.of('solo', 'seil')} hängt dich an, noch mal lässt los. Das Mausrad zoomt.`)] : []), el('div', { class: 'feld' }, el('label', {}, 'Deine Steuerung'), TOUCH ? 'Zum Zielen auf dem Bild ziehen. Roten Knopf halten lädt, loslassen schießt. Über die Waffen wischen wechselt sie.' : `Das Rohr folgt der Maus. Maustaste oder ${Keys.of('solo', 'fire')} halten lädt, loslassen schießt. ${W ? `${Keys.of('solo', 'prev')} und ${Keys.of('solo', 'next')} wechseln` : 'Das Mausrad wechselt'} die Waffe, ${Keys.of('solo', 'walkL')} und ${Keys.of('solo', 'walkR')} laufen.`), el('button', { class: 'btn', onclick: () => this.settings() }, 'Steuerung einstellen'));
+      else w.append(...(G ? [el('div', { class: 'feld' }, el('label', {}, `Kapitel ${m.cfg.kapitel}: ${KAPITEL[m.cfg.kapitel].n}`), mitZahl(KAPITEL[m.cfg.kapitel].auftrag, m.cfg.kapitel, this.helden().length))] : W ? [el('div', { class: 'feld' }, el('label', {}, `Welt: ${WELTEN[m.cfg.welt].n}`), TOUCH ? 'Riesenwelt mit Ninja-Seil. Seilknopf halten heißt hängen, loslassen heißt fliegen. Zwei Finger zoomen.' : `Riesenwelt mit Ninja-Seil. Rechte Maustaste oder ${Keys.of('solo', 'seil')} hängt dich an, noch mal lässt los. Das Mausrad zoomt.`)] : []), el('div', { class: 'feld' }, el('label', {}, 'Deine Steuerung'), TOUCH ? 'Zum Zielen auf dem Bild ziehen. Roten Knopf halten lädt, loslassen schießt. Über die Waffen wischen wechselt sie.' : `Das Rohr folgt der Maus. Maustaste oder ${Keys.of('solo', 'fire')} halten lädt, loslassen schießt. ${W ? `${Keys.of('solo', 'prev')} und ${Keys.of('solo', 'next')} wechseln` : 'Das Mausrad wechselt'} die Waffe, ${Keys.of('solo', 'walkL')} und ${Keys.of('solo', 'walkR')} laufen.`), el('button', { class: 'btn', onclick: () => this.settings() }, 'Steuerung einstellen'));
       $('#lobbyStart').hidden = !host;
     }
     const mine = app.uids, art = m.cfg.teams || 0, zeile = p => {
@@ -310,9 +313,9 @@ class UI {
   weltTipp(s, t, now) {
     const K = a => Keys.of('solo', a), app = this.app; if (s.zuend) return { schaf: 'Noch mal Feuer: Das Schaf knallt!', banane: 'Noch mal Feuer: Die Banane platzt!' }[s.zuend] || 'Und noch mal Feuer: Bananensalat!'; let n = this.seilTipp ??= Store.get('seiltipps', 0); if (n > 3) return '';
     const vor = q => { this.seilTipp = n = q; this.seilT = now + 900; Store.set('seiltipps', q); }; if (now < (this.seilT || 0)) return this.tipV;
-    if (n === 0) { if (t.seil?.st === 1) vor(1); return TOUCH ? 'Ninja-Seil! Ziel nach oben und tipp auf den Seilknopf.' : `Ninja-Seil! Ziel auf eine Decke oder Kante und drück die rechte Maustaste oder ${K('seil')}.`; }
-    if (n === 1) { if (t.seil && Math.abs(t.vx || 0) > 260) vor(2); return TOUCH ? 'Schwing mit den Pfeilen. Hoch und runter machen das Seil kürzer und länger.' : `Schwing mit ${K('walkL')} und ${K('walkR')}. ${K('hoch')} macht das Seil kürzer, ${K('runter')} länger.`; }
-    if (n === 2) { if (!t.seil) vor(3); return TOUCH ? 'Noch mal aufs Seil tippen, dann fliegst du!' : 'Im Schwung noch mal drücken, dann fliegst du!'; }
+    if (n === 0) { if (t.seil?.st === 1) vor(1); return TOUCH ? 'Ninja-Seil! Halt den Seilknopf gedrückt. Der Ring zeigt, wo der Haken greift.' : `Ninja-Seil! Ziel auf eine Insel und drück die rechte Maustaste oder ${K('seil')}.`; }
+    if (n === 1) { if (t.seil && Math.abs(t.vx || 0) > 260) vor(2); return TOUCH ? 'Weiter halten und mit der Daumenscheibe in eine Richtung schwingen.' : `Schwing mit ${K('walkL')} und ${K('walkR')}. ${K('hoch')} macht das Seil kürzer, ${K('runter')} länger.`; }
+    if (n === 2) { if (!t.seil) vor(3); return TOUCH ? 'Im Schwung loslassen, dann fliegst du! In der Luft gleich wieder drücken.' : 'Im Schwung noch mal drücken, dann fliegst du!'; }
     const z = app.view.frei?.z; this.z0 ??= z; if (Math.abs(z - this.z0) > 0.05 || app.view.frei?.karte) { vor(4); this.z0 = null; } return TOUCH ? 'Mit zwei Fingern zoomen. Tipp auf die Karte zeigt die ganze Welt.' : `Mausrad zoomt. ${K('karte')} zeigt die ganze Welt, ${K('prev')} und ${K('next')} wechseln die Waffe.`;
   }
   tips(t, on, S) {

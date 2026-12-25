@@ -265,7 +265,7 @@ class Match {
         else if (t && this.phase === 'battle') { this.input(pid, { ang: a[1], pow: a[2], weapon: a[0], move: t.move, hoch: t.hoch }); this.sim.fire(t, a[0]); if (this.sim.live) this.calm = 0; }
         break;
       case 'use': if (t?.geist && this.phase === 'battle') { this.spukT = 7; this.sim.drehe(t); } else if (t && this.phase === 'battle') this.sim.use(t, a[0]); break;
-      case 'seil': if (t && !t.geist && this.phase === 'battle' && Number.isFinite(a[0])) this.sim.seil(t, clamp(a[0], -180, 360), a[1] ? 1 : 0); break;
+      case 'seil': if (t && !t.geist && this.phase === 'battle' && Number.isFinite(a[0])) this.sim.seil(t, clamp(a[0], -180, 360), [1, 2, 3].includes(a[1]) ? a[1] : 0); break;
       case 'zuend': if (t && this.phase === 'battle' && this.sim.welt) this.sim.zuend(t); break;
       case 'buy': if (this.phase === 'shop' && this._buy(p, a[0])) this._inv(p); break;
       case 'back': if (this.phase === 'shop' && this._refund(p, a[0])) this._inv(p); break;

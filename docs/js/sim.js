@@ -295,13 +295,13 @@ class Sim {
 
   /* --- ein Zeitschritt --------------------------------------------- */
   step() {
-    const dt = TICK; this.t += dt;
+    const dt = TICK; this.t += dt; for (const t of this.towers) { t.px = t.x; t.py = t.y; } for (const s of this.shots) { s.px = s.x; s.py = s.y; }   // von wo es losgeht: dazwischen zeichnet HostSource die Zwischenbilder
     const orkan = this.regel === 'orkan';
     if ((this.windT -= dt) < 0) { this.windT = orkan ? 5 + this.rng() * 4 : 13 + this.rng() * 8; this.windGoal = orkan ? (this.rng() < 0.5 ? -1 : 1) * Math.round(70 + this.rng() * 55) : Math.round((this.rng() * 2 - 1) * 46); this.emit('wind', this.windGoal); }
     this.wind += (this.windGoal - this.wind) * Math.min(1, dt * (orkan ? 1.3 : 0.7));
     if (this.live && !this.over && this.t > this.floodAt) {
       if (!this.flooding) { this.flooding = true; this.emit('flood'); }
-      this.water = this.welt ? Math.max(-1190, this.water - (this.water > -200 ? 15 : 26) * dt) : Math.max(380, this.water - 9.5 * dt);
+      this.water = this.welt ? Math.max(HIMMEL + 230, this.water - (this.water > 100 ? 15 : 26) * dt) : Math.max(380, this.water - 9.5 * dt);
     }
     for (const t of this.towers) this._stepTower(t, dt);
     const n = this.shots.length;

@@ -7,7 +7,7 @@
    Jeder schickt nur seinen aktuellen Stand; was ankommen MUSS, bleibt so lange darin,
    bis es quittiert ist. Verlorene Pakete schaden deshalb nicht. */
 
-const PROTO = 8;
+const PROTO = 9;
 const CODE_CHARS = 'BCDFGHJKLMNPRSTVWXZ';
 const newCode = () => Array.from({ length: 4 }, () => CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]).join('');
 const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
@@ -112,7 +112,8 @@ class HostNet {
   _state(peer, g) {
     if (!g || g.h || g.v !== PROTO || typeof g.u !== 'string') return; let P = this.peers.get(peer);
     if (!P) { P = { uid: g.u, pid: -1, ack: -1, cmd: 0, seen: 0, name: g.n }; this.peers.set(peer, P); }
-    P.seen = performance.now(); if (P.gone) { P.gone = false; if (P.pid >= 0) this.m.setConn(P.pid, true); }
+    P.seen = performance.now(); if (Number.isFinite(g.z)) { const o = this.now() - g.z; if (P.up === undefined || o < P.up || Math.abs(o - P.up) > 1500) P.up = o; else P.up += (o - P.up) * 0.02; }   // Uhr des Mitspielers samt Hinweg, für die Vorausberechnung (vorlauf.js)
+    if (P.gone) { P.gone = false; if (P.pid >= 0) this.m.setConn(P.pid, true); }
     if (P.pid < 0) this._seat(peer, P, g);
     if (g.k === -1) { if (P.ack !== -1 || !P.sync || performance.now() - P.sync > 2000) { P.ack = -1; P.sync = P.prog = performance.now(); P.from = this.seq + 1; this._sync(); } }
     else if (Number.isInteger(g.k)) { if (g.k !== P.ack) P.prog = performance.now(); P.ack = g.k; P.sync = 0; }
@@ -135,9 +136,9 @@ class HostNet {
   _leave(peer) { const P = this.peers.get(peer); if (!P) return; this.peers.delete(peer); if (P.pid >= 0 && ![...this.peers.values()].some(o => o.pid === P.pid)) this.m.setConn(P.pid, false); }
 
   snapshot() {
-    const s = this.m.sim; if ((this.m.phase !== 'battle' && this.m.phase !== 'szene') || !s) return null; const I = Math.round;
+    const s = this.m.sim; if ((this.m.phase !== 'battle' && this.m.phase !== 'szene') || !s) return null; const I = Math.round, fern = t => s.welt && t.alive && this.m.player(t.id)?.peer && this.m.player(t.id).ai < 0;
     return [I(s.wind * 10), I(s.water * 10), I(this.m.tempo * 100),
-      s.towers.map(t => [t.id, I(t.x * 10), I(t.y * 10), I(t.ang * 10), I(t.pow), Math.ceil(t.hp), t.maxHp, I(t.shield), I(t.cool * 100), I(t.coolMax * 100), (t.alive && 1) | (t.air && 2) | (t.jump && 4) | (t.legs && 8) | (t.scope && 16) | (t.chute && 32) | (t.walking && 64) | (t.frozen > 0 && 128) | (t.geist && 256) | (t.gr === 1 && 512) | (t.gr === 2 && 1024) | (t.tanz > 0 && 2048) | (t.ufo && 4096) | (t.hilfe && 8192), I(t.steam), I(t.vx), I(t.bau * 10), ...(t.seil ? [[t.seil.st, ...(t.seil.st ? t.seil.p.flatMap(p => [I(p[0]), I(p[1])]) : [I(t.seil.x), I(t.seil.y)])]] : [])]),
+      s.towers.map(t => [t.id, I(t.x * 10), I(t.y * 10), I(t.ang * 10), I(t.pow), Math.ceil(t.hp), t.maxHp, I(t.shield), I(t.cool * 100), I(t.coolMax * 100), (t.alive && 1) | (t.air && 2) | (t.jump && 4) | (t.legs && 8) | (t.scope && 16) | (t.chute && 32) | (t.walking && 64) | (t.frozen > 0 && 128) | (t.geist && 256) | (t.gr === 1 && 512) | (t.gr === 2 && 1024) | (t.tanz > 0 && 2048) | (t.ufo && 4096) | (t.hilfe && 8192), I(t.steam), I(t.vx), I(t.bau * 10), ...(t.seil ? [[t.seil.st, ...(t.seil.st ? t.seil.p.flatMap(p => [I(p[0]), I(p[1])]) : [I(t.seil.x), I(t.seil.y)])]] : fern(t) ? [0] : []), ...(fern(t) ? [[I(t.vx * 10), I(t.vy * 10), I((t.seil?.L || 0) * 10), I(t.seil?.auf || 0), t.seil ? t.seil.p.reduce((n, p, i) => n | (p[2] > 0 ? 1 << i : 0), 0) : 0, I(t.seil?.vx || 0), I(t.seil?.vy || 0)]] : [])]),
       s.shots.map(q => [q.id, KINDS.indexOf(q.k), q.o, I(q.x), I(q.y), I(q.vx), I(q.vy)]), s.crates.map(k => [k.id, I(k.x), I(k.y), (k.air ? 1 : 0) | (k.art << 1)]),
       s.huehner.map(h => [h.id, I(h.x), I(h.y), h.st | (h.dir < 0 ? 4 : 0)]), s.ufo ? [I(s.ufo.x), I(s.ufo.y), s.ufo.st, s.ufo.ziel] : 0, s.ziel || 0];
   }
@@ -155,7 +156,7 @@ class HostNet {
     act = act.filter(P => need(P) === top || t - P.prog < 1500); const from = Math.min(this.seq + 1, ...act.map(need));
     while (this.log.length && this.log[0][0] < from && now - this.log[0][1] > 400) this.log.shift();
     if (this.log.length > 900) this.log.splice(0, this.log.length - 900);
-    const a = [...this.peers].map(([k, P]) => [k, P.pid, P.cmd]);
+    const a = [...this.peers].map(([k, P]) => (P.up === undefined ? [k, P.pid, P.cmd] : [k, P.pid, P.cmd, Math.round(P.up)]));
     const o = { v: PROTO, h: 1, t: now, n: this.seq, s: this.snapshot(), a, e: [] }, lim = this.link.limit; if (this.m.paused) o.z = 1; let size = bytes(o); const todo = this.log.filter(l => l[0] >= from);
     if (todo.some(l => l[2][0] === 'sync') && size > 1200 && lim < 5000 && o.s) { o.s[4] = o.s[4].filter(q => KINDS[q[1]] !== 'flamme').slice(0, 8); size = bytes(o); }
     if (size > lim * 0.7 && o.s) { o.s[4] = o.s[4].slice(0, 30); size = bytes(o); }
@@ -182,7 +183,7 @@ class ClientNet {
     // Uhrabgleich: schnellstes Paket gewinnt, langsam nachgeben
     const o = g.t - now; if (this.off === null || o > this.off || Math.abs(o - this.off) > 1500) this.off = o; else this.off += (o - this.off) * 0.004;
     if (g.s) { const last = this.snaps.at(-1); if (!last || g.t > last.t) { this.snaps.push({ t: g.t, s: g.s }); if (this.snaps.length > 30) this.snaps.shift(); } }
-    const mine = g.a && g.a.find(x => x[0] === this.link.id); if (mine) { this.pid = mine[1]; this.cmds = this.cmds.filter(c => c[0] > mine[2]); }
+    const mine = g.a && g.a.find(x => x[0] === this.link.id); if (mine) { this.pid = mine[1]; if (mine[3] !== undefined) this.up = mine[3]; this.cmds = this.cmds.filter(c => c[0] > mine[2]); }
     for (const [seq, t, ev] of g.e || []) {
       if (this.ack === -1) { if (ev[0] !== 'sync') continue; this.ack = seq; this.queue = [[t, ev]]; this.gel = ev[1].ro?.[10] ? ev[1].h : 0; this.behind = 0; this.urgent = true; continue; }
       if (seq <= this.ack) continue; if (seq !== this.ack + 1) break;
@@ -192,12 +193,13 @@ class ClientNet {
     if (this.ack === -1 || g.n <= this.ack) this.behind = 0; else if (!this.behind) this.behind = now; else if (now - this.behind > 1800) { this.behind = 0; this.ack = -1; this.queue = []; this.urgent = true; }
     if (document.hidden && now - (this.hidT || 0) > 700) { this.hidT = now; this._send(); }   // im Hintergrund weiter quittieren
   }
-  cmd(...a) { this.cmds.push([++this.cseq, ...a]); this.urgent = true; }
-  setInput(i) { this.input = i; }
+  _eilig() { if (this.acc > 0.02) { this.acc = 0; this.urgent = false; this._send(); } else this.urgent = true; }   // Lenken und Seil sofort schicken, nicht erst im nächsten Takt
+  cmd(...a) { this.cmds.push([++this.cseq, ...a]); this._eilig(); }
+  setInput(i) { const v = this.input; this.input = i; if (v && (i.move !== v.move || (i.hoch || 0) !== (v.hoch || 0))) this._eilig(); }
   _send(force) {
     const i = this.input, o = { v: PROTO, u: this.me.uid, n: this.me.name, c: this.me.color, d: this.me.design, k: this.ack }; if (this.me.watch) o.w = 1;
     if (i) o.i = [Math.round(i.ang * 10) / 10, Math.round(i.pow * 10) / 10, FIREABLE.indexOf(i.weapon), i.move, i.hoch || 0]; if (this.cmds.length) o.q = this.cmds.slice(0, 20);
-    const s = JSON.stringify(o); if (force || s !== this.lastSent || this.idle > 1.2) { this.lastSent = s; this.idle = 0; this.link.send(o); }
+    const s = JSON.stringify(o); if (force || s !== this.lastSent || this.idle > 1.2) { this.lastSent = s; this.idle = 0; o.z = Math.round(performance.now()); this.link.send(o); }
   }
   tick(dt) {
     // Funkstille in eigener Spielzeit messen: wer selbst im Hintergrund war, soll nicht sofort rausfliegen

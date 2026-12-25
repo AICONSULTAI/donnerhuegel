@@ -6,18 +6,19 @@ class HostSource {
   attach(link) { this.net = new HostNet(link, this.match); }
   update(dt) { for (let i = 0; i < this.speed; i++) this.match.tick(dt); this.net && this.net.tick(dt); }
   take() { const q = this.q; this.q = []; return q; }
-  state() { const s = this.match.sim; return s && { towers: s.towers, shots: s.shots, crates: s.crates, huehner: s.huehner, ufo: s.ufo, ziel: s.ziel, wind: s.wind, water: s.water, ts: this.match.paused ? 0 : this.match.tempo * this.speed, phase: this.match.phase }; }
+  /* Gerechnet wird 60-mal je Sekunde, gezeichnet so oft, wie der Bildschirm kann: dazwischen wird gemittelt, sonst ruckelt es auf 90 und 120 Hz */
+  state() { const s = this.match.sim, k = clamp(this.match.acc / TICK, 0, 1), sanft = o => (o.px === undefined || Math.abs(o.x - o.px) + Math.abs(o.y - o.py) > 80 ? o : { ...o, x: lerp(o.px, o.x, k), y: lerp(o.py, o.y, k) }); return s && { towers: s.towers.map(sanft), shots: s.shots.map(sanft), crates: s.crates, huehner: s.huehner, ufo: s.ufo, ziel: s.ziel, wind: s.wind, water: s.water, ts: this.match.paused ? 0 : this.match.tempo * this.speed, phase: this.match.phase }; }
   input(pid, i) { this.match.input(pid, i); }
   cmd(pid, ...a) { this.match.cmd(pid, ...a); }
   close() { this.net && this.net.close(); }
 }
 class ClientSource {
-  constructor(link, me) { this.q = []; this.net = new ClientNet(link, me, ev => this.q.push(ev)); }
+  constructor(link, me) { this.q = []; this.net = new ClientNet(link, me, ev => this.q.push(ev)); this.vorlauf = new Vorlauf(); }
   update(dt) { this.net.tick(dt); }
   take() { const q = this.q; this.q = []; return q; }
   state() { return this.net.state(); }
-  input(pid, i) { this.net.setInput(i); }
-  cmd(pid, ...a) { this.net.cmd(...a); }
+  input(pid, i) { this.vorlauf.eingabe(performance.now(), i.move, i.hoch || 0); this.net.setInput(i); }
+  cmd(pid, ...a) { if (a[0] === 'seil') this.vorlauf.seil(performance.now(), a[1], a[2]); this.net.cmd(...a); }
   close() { this.net.close(); }
 }
 
@@ -96,7 +97,7 @@ class App {
   }
   setWahl(k, v) { this.wahl[k] = v; Store.set('wahl', this.wahl); this.resize(); }
   /* alles loslassen, ohne zu schießen */
-  letGo() { this.keys.clear(); for (const s of this.seats) { this.release(s, true); s.walk = 0; } }
+  letGo() { this.keys.clear(); for (const s of this.seats) { this.release(s, true); s.walk = s.hub = s.seilAn = 0; } }
   home() { this.ui.close(); this.src?.close(); this.src = null; this.multi = false; this.isHost = false; this.phase = ''; this.seats = []; this.watch = false; this.code = ''; this.model = new Model(); this.film = new Film(); this.view.regie = null; if (location.hash) history.replaceState(null, '', location.pathname + location.search); this.demo(); this.ui.show('titel'); this.resize(); }
 
   /* ----------------------------------------------------- Mit Freunden --- */
@@ -135,7 +136,7 @@ class App {
   /* ----------------------------------------------------- Plätze --- */
   _seats() {
     if (this.watch) { this.seats = []; return; }
-    this.seats = this.uids.map((u, i) => { const p = this.model.players.find(q => q.uid === u); if (!p) return null; const old = this.seats.find(s => s.pid === p.id); return old || { pid: p.id, i, ang: 60, pow: 55, c: 0, mark: 0.3, weapon: 'kugel', walk: 0, move: 0, held: false, down: 0, shot: null, lock: 0, init: true, shots: 0, aimed: 0, picks: 0, hold: 0, ziel: null, halt: false, wurf: 0, spuke: 0, hub: 0, hoch: 0, zielY: null, haken: null, zuend: '', seile: 0 }; }).filter(Boolean);
+    this.seats = this.uids.map((u, i) => { const p = this.model.players.find(q => q.uid === u); if (!p) return null; const old = this.seats.find(s => s.pid === p.id); return old || { pid: p.id, i, ang: 60, pow: 55, c: 0, mark: 0.3, weapon: 'kugel', walk: 0, move: 0, held: false, down: 0, shot: null, lock: 0, init: true, shots: 0, aimed: 0, picks: 0, hold: 0, ziel: null, halt: false, wurf: 0, spuke: 0, hub: 0, hoch: 0, zielY: null, haken: null, hakenT: 0, seilAn: 0, seilN: 0, seilFest: false, zuend: '', seile: 0 }; }).filter(Boolean);
   }
   arms(s) { const inv = this.model.invs[s.pid]; return FIREABLE.filter(id => id === 'kugel' || inv?.inv[id] > 0); }
   choose(s, id, swiped) { if (!s || s.weapon === id) return; s.weapon = id; s.picks++; this.audio.play('pick'); this.buzz(8); this.ui.pickArm(s, swiped); if (!this.ui.duo) this.ui.armInfo(id, 2600); }
@@ -150,15 +151,25 @@ class App {
     this.shoot(s, s.pow);
   }
   /* Ninja-Seil: hängt keines, fliegt der Haken los, sonst lässt der Turm los. Am Laptop zur Maus hin; am Handy im Laufen und im Flug schräg nach vorn. */
-  _seilWinkel(s, t, now) { if (!TOUCH) return s.ang; const r = s.walk || (t.air && now > this.zielT + 900 && Math.abs(t.vx || 0) > 90 ? Math.sign(t.vx) : 0); return r ? 90 - r * 40 : s.ang; }
-  seil(s = this.seats[0]) { const t = s && this.towers?.find(q => q.id === s.pid); if (!t?.alive || !this.model.welt || !this.model.live) return; const los = !!t.seil; this.src.cmd(s.pid, 'seil', Math.round(this._seilWinkel(s, t, performance.now()) * 10) / 10, 1); this.buzz(12); if (!los) s.seile++; }
+  _seilZiel(s, t, now) {
+    const T = this.view.terrain, y = t.y - RUMPF * WUCHS[t.gr || 0][0], r = !TOUCH ? 0 : s.walk || (t.air && now > this.zielT + 900 && Math.abs(t.vx || 0) > 90 ? Math.sign(t.vx) : 0), w = r ? seilVoraus(T, t.x, y, r, this.view.water) : seilHalt(T, t.x, y, s.ang); if (w === null) return null;
+    const a = rad(w), l = T.strahl(t.x, y, Math.cos(a), -Math.sin(a), SEIL.max, 8); return { w, x: t.x + Math.cos(a) * l, y: y - Math.sin(a) * l, da: l > 0 };
+  }
+  /* Kurz tippen: anhängen, noch mal tippen: loslassen. Halten: hängt nur so lange, wie der Finger drückt, und greift zu, sobald etwas in Reichweite kommt. */
+  seil(s = this.seats[0]) {
+    const t = s && this.towers?.find(q => q.id === s.pid), now = performance.now(); if (!t?.alive || !this.model.welt || !this.model.live) return; this.buzz(12);
+    if (t.seil) { s.seilAn = 0; this.src.cmd(s.pid, 'seil', 0, 2); return; } s.seilAn = now; s.seilFest = false; this._werfen(s, t, now, true);
+  }
+  _werfen(s, t, now, immer) { const z = this._seilZiel(s, t, now); if (!z && !immer) return; this.src.cmd(s.pid, 'seil', Math.round((z ? z.w : s.ang) * 10) / 10, 3); s.seile++; s.seilN = now + 350; }
+  seilAus(s = this.seats[0]) { const an = s?.seilAn; if (!an) return; s.seilAn = 0; if (performance.now() - an > 320 && this.model.live) this.src.cmd(s.pid, 'seil', 0, 2); }
   shoot(s, pow) { s.pow = pow; s.shot = { pow, until: performance.now() + 7000 }; }
   _seatFrame(s, S, dt, now) {
     const t = S.towers.find(q => q.id === s.pid); if (!t) return; if (s.init) { s.init = false; s.ziel = null; s.wurf = s.spuke = 0; s.ang = t.ang; s.pow = t.pow; s.mark = s.c = ladung(t.pow); s.walk = 0; s.shot = null; this.release(s, true); if (!this.arms(s).includes(s.weapon)) s.weapon = 'kugel'; }
     const map = Keys.map[this.uids.length > 1 ? (s.i ? 'duoB' : 'duoA') : 'solo'], k = n => !!map[n]?.some(c => this.keys.has(c)), dx = k('left') - k('right'), fine = k('fine');
     if (dx) { s.hold += dt; const v = fine ? 5 : clamp(14 + s.hold * 85, 14, 105); s.ang = clamp(s.ang + dx * v * dt, -30, 210); s.aimed += 60 * dt; s.show = now + 700; } else s.hold = 0;
     if (!t.alive) { this._spukFrame(s, t, now, clamp(s.walk + Math.max(k('walkR'), k('right')) - Math.max(k('walkL'), k('left')), -1, 1)); return; }
-    s.move = t.legs ? clamp(s.walk + k('walkR') - k('walkL'), -1, 1) : 0; s.hoch = this.model.welt ? clamp(s.hub + k('runter') - k('hoch'), -1, 1) : 0; s.haken = this.model.welt ? this._seilWinkel(s, t, now) : null;
+    s.move = t.legs ? clamp(s.walk + k('walkR') - k('walkL'), -1, 1) : 0; s.hoch = this.model.welt ? clamp(s.hub + k('runter') - k('hoch'), -1, 1) : 0; if (!this.model.welt || t.seil) s.haken = null; else if (now > s.hakenT) { s.hakenT = now + 45; s.haken = this._seilZiel(s, t, now); }
+    if (s.seilAn && t.seil?.st === 1) s.seilFest = true; else if (s.seilAn && !t.seil && !s.seilFest && now > s.seilN && this.model.live) this._werfen(s, t, now, false);
     s.zuend = (this.model.welt && now > s.lock - 500 && S.shots.find(q => q.o === s.pid && ZUENDBAR.has(q.k))?.k) || ''; if (s.zuend && s.held) this.release(s, true); if (!this.model.live) { s.c = 0; s.down = now; return; }
     if (s.held) { s.c = Math.min(1, s.c + (dt / LADEZEIT[this.wahl.tempo]) * (fine ? 0.35 : 1)); s.pow = kraft(s.c); if (s.c >= 1 && !s.full) { s.full = true; this.buzz(25); } this.audio.laden(s.c); }
     this.src.input(s.pid, { ang: s.ang, pow: s.pow, weapon: s.weapon, move: s.move, hoch: s.hoch });
@@ -214,7 +225,8 @@ class App {
       if (!hit && !duo() && /^Digit[1-9]$/.test(e.code) && this.seats[0] && !this.dead.has(this.seats[0].pid)) { hit = true; const a = this.arms(this.seats[0])[+e.code[5] - 1]; if (a) this.choose(this.seats[0], a); }
       if (hit) { e.preventDefault(); this.keys.add(e.code); }
     });
-    addEventListener('keyup', e => { this.keys.delete(e.code); maps().forEach((m, i) => { if (m.fire.includes(e.code)) this.release(this.seats[i], false, e.timeStamp); }); });
+    addEventListener('keyup', e => { this.keys.delete(e.code); maps().forEach((m, i) => { if (m.fire.includes(e.code)) this.release(this.seats[i], false, e.timeStamp); if (m.seil?.includes(e.code)) this.seilAus(this.seats[i]); }); });
+    addEventListener('mouseup', e => { if (e.button === 2) this.seilAus(); });
     addEventListener('blur', () => this.letGo());
   }
   /* Das Rohr zeigt dorthin, wo Maus oder Finger sind */
@@ -265,9 +277,9 @@ class App {
     const dt = clamp((t - this.last) / 1000, 0.001, 0.1), now = performance.now(); this.last = t; let S = null; this.audio.quiet = !!this.bg;
     if (this.src) {
       const src = this.src; src.update(dt); if (this.phase === 'battle') { if (t - this.lastT > 700) this.film.luecke(); this.film.uhr(src.match?.sim?.t, dt * (this.ts ?? 1)); } this.lastT = t;
-      for (const ev of src.take()) { if (this.src !== src) break; if (!this.bg || ev[0] === 'round' || ev[0] === 'sync') { if (this.bg && (ev[0] === 'round' || ev[1].ro)) this.bg = null; if (!this.bg) { if (ev[0] === 'round') this.view.handle(['roster', src.match ? src.match.rosterRows() : this._rows]); this.view.handle(ev); { const v = ev[0] === 'die' && this.view._v(ev[1]); this.film.ereignis(ev, v && v.rx, v && v.ry); } } } if (ev[0] === 'roster') this._rows = ev[1]; else if (ev[0] === 'sync') this._rows = ev[1].r; this.handle(ev); if (ev[0] === 'final') this.enter('final'); }
+      for (const ev of src.take()) { if (this.src !== src) break; if (!this.bg || ev[0] === 'round' || ev[0] === 'sync') { if (this.bg && (ev[0] === 'round' || ev[1].ro)) this.bg = null; if (!this.bg) { if (ev[0] === 'round') this.view.handle(['roster', src.match ? src.match.rosterRows() : this._rows]); if (!(src.vorlauf?.t && EIGENES.has(ev[0]) && ev[1] === src.net.pid)) this.view.handle(ev); { const v = ev[0] === 'die' && this.view._v(ev[1]); this.film.ereignis(ev, v && v.rx, v && v.ry); } } } if (ev[0] === 'roster') this._rows = ev[1]; else if (ev[0] === 'sync') this._rows = ev[1].r; this.handle(ev); if (ev[0] === 'final') this.enter('final'); }
       const bad = this.src === src && src.net?.status?.(); if (bad) { this.lost(bad); return; }
-      if (this.src && !this.bg) S = this.film.lauf ? this.film.vor(this.view, this.src.match?.paused ? 0 : dt) : src.state(); if (S && this.phase === 'battle') { this.ts = S.ts ?? 1; this.film.bild(S); }
+      if (this.src && !this.bg) S = this.film.lauf ? this.film.vor(this.view, this.src.match?.paused ? 0 : dt) : src.state(); if (S && this.phase === 'battle') { this.ts = S.ts ?? 1; this.film.bild(S); if (this.src.vorlauf && this.model.welt && !this.film.lauf && this.seats[0]) { const V = this.src.vorlauf; S = V.bild(S, this.src.net, this.seats[0].pid, { terrain: this.view.terrain, live: this.model.live, regel: this.model.regel || '' }, dt, t); for (const ev of V.nimm()) this.view.handle(ev); } }
     }
     if (this.bg) { this.bg.update(dt); for (const ev of this.bg.take()) this.view.handle(ev); S = this.bg.state(); }
     if (!S || !S.towers) return; const battle = this.phase === 'battle' && !this.bg, aim = {}; let show = false; if (battle && this.model.live && this.ui.floodT) this.ui.floodT -= dt * 1000 * ((S.ts ?? 1) - 1);   // Pause, Zeitlupe und Zeitraffer gelten auch für die Uhr

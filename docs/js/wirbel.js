@@ -99,7 +99,7 @@ Object.assign(Sim.prototype, {
   _loslassen(t) { t.ufo = false; t.vx = clamp(t.vx, -80, 80); t.vy = 0; t.fallFrom = t.y; },
   /* ein trockener, freier Platz ein gutes Stück weiter */
   _ablage(t) {
-    let best = t.x, bs = -1e9; for (let i = 0; i < 16; i++) { const x = this.welt ? clamp(t.x + (this.rng() * 2 - 1) * 1600, 80, this.W - 80) : 80 + this.rng() * (this.W - 160), d = Math.abs(x - t.x), nah = Math.min(...this.towers.filter(o => o !== t && o.alive).map(o => Math.abs(o.x - x))); const s = (d < 260 ? d - 400 : 0) + (nah < 110 ? -500 : 0) + (this.terrain.at(x) > this.water - 50 ? -900 : 0) + this.rng() * 200; if (s > bs) { bs = s; best = x; } } return best;
+    let best = t.x, bs = -1e9; for (let i = 0; i < 24; i++) { const x = this.welt ? clamp(t.x + (this.rng() * 2 - 1) * 1600, 80, this.W - 80) : 80 + this.rng() * (this.W - 160), d = Math.abs(x - t.x), nah = Math.min(...this.towers.filter(o => o !== t && o.alive).map(o => Math.abs(o.x - x))); const s = (d < 130 ? -700 : d < 260 ? d - 400 : 0) + (nah < 110 ? -500 : 0) + (this.terrain.at(x) > this.water - 50 ? -900 : 0) + this.rng() * 200; if (s > bs) { bs = s; best = x; } } return best;
   },
   _amUfo(s) { const u = this.ufo; return u.st < 6 && s.k !== 'meteor' && ((s.x - u.x) / 66) ** 2 + ((s.y - u.y) / 27) ** 2 < 1; },
   _ufoAu(d, src) {

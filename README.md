@@ -6,7 +6,7 @@
 - bis zu 6 Leute auf Handys und Laptops, bunt gemischt, über Raumcode oder QR-Code
 - zu zweit an einer Tastatur
 - Abenteuer „Der geklaute Donner“: fünf Kapitel für zwei bis vier Helden, mit Raumcode, zu zweit an einer Tastatur oder allein mit Computerhelfer Krümel. Je mehr Helden, desto zäher die Schurken; wer später kommt, schwebt mitten im Gefecht ein
-- Advanced Mode: Riesenwelten mit Höhlen, Himmelsinseln und Schluchten in drei Größen, Zoom und Karte, jeder Turm mit Ninja-Seil und Beinen, dazu Super-Banane, Heilige Granate, Dynamit und Schaf. Allein gegen Computer oder mit bis zu 6 Leuten im Raum
+- Advanced Mode: Riesenwelten in drei Größen mit weitem Hügelland und schwebenden Inseln darüber, Zoom und Karte, jeder Turm mit Ninja-Seil und Beinen, dazu Super-Banane, Heilige Granate, Dynamit und Schaf. Allein gegen Computer oder mit bis zu 6 Leuten im Raum
 - jeder gegen jeden, zwei Teams oder alle Menschen gegen die Computer; Unterzahl bekommt mehr Leben und lädt schneller
 - verrückte Runden: Mondschwere, Meteoritenregen, Nebelsuppe, Orkan, Flummi-Runde, Hühnerhof. Wie oft, stellt man selbst ein
 - explosive Hühner, ein UFO, das Türme entführt, Riesen- und Zwergenpilze, eine Discokugel mit Tanzzwang, Kopfgeld auf die Krone
@@ -60,7 +60,7 @@ Im Advanced Mode kommt dazu:
 
 | | Handy | Laptop |
 |---|---|---|
-| Ninja-Seil | Rohr zeigt die Richtung, Seilknopf hängt an, noch mal lässt los | rechte Maustaste zur Maus hin oder C, noch mal lässt los |
+| Ninja-Seil | Seilknopf halten: hängen, loslassen: fliegen. Kurz tippen hängt dauerhaft an, noch mal tippen lässt los. Der Ring zeigt den Halt | rechte Maustaste zur Maus hin oder C, halten oder tippen wie am Handy |
 | Schwingen | ◀ ▶ | A D |
 | Seil kürzer, länger | ▲ ▼ | W S |
 | Hüpfen am Boden | ▲ | W |
@@ -69,7 +69,7 @@ Im Advanced Mode kommt dazu:
 | ganze Welt zeigen | Karte antippen | M oder Karte anklicken |
 | Banane, Schaf zünden | noch mal Feuer | noch mal Feuer |
 
-Die Waffe wechselt dort nicht per Mausrad, außer der Zeiger steht über der Waffenleiste. Das Seil rechnet der Gastgeber, bei weiten Verbindungen reagiert es für die anderen also etwas später. Zu zweit an einer Tastatur gibt es den Advanced Mode nicht.
+Die Waffe wechselt dort nicht per Mausrad, außer der Zeiger steht über der Waffenleiste. Den eigenen Turm rechnet dort jedes Gerät selbst voraus, das Seil reagiert also auch über weite Verbindungen sofort. Maßgeblich bleibt der Gastgeber; bei schlechtem Empfang gleitet der Turm manchmal ein Stück zurecht. Zu zweit an einer Tastatur gibt es den Advanced Mode nicht.
 
 Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder im Pausenmenü) umlegen, je zwei pro Aktion. Dort stehen auch Lautstärke, Musik (ab Werk aus), Ladetempo, Vibration und die Anordnung für Linkshänder. Alles bleibt im Browser gespeichert.
 
@@ -78,8 +78,9 @@ Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder
 | Datei in `docs/js` | Aufgabe |
 |---|---|
 | `terrain.js`, `sim.js` | Gelände und Schlacht, läuft nur beim Gastgeber |
-| `welt.js` | die Riesenwelten: Höhlen, Inseln, Überhänge, Krater, Pakete für Nachzügler |
-| `seil.js` | Ninja-Seil, Hüpfen und Fallen, Super-Banane, Granate, Dynamit, Schaf; Computer am Seil |
+| `welt.js` | die Riesenwelten: Boden, Inseln, Krater, Pakete für Nachzügler |
+| `seil.js` | Ninja-Seil, Hüpfen und Fallen, Super-Banane, Granate, Dynamit, Schaf; Zielhilfe fürs Seil, Computer am Seil |
+| `vorlauf.js` | rechnet beim Mitspieler den eigenen Turm voraus, damit das Seil ohne Verzögerung reagiert |
 | `wirbel.js` | alles Verrückte in der Schlacht: Hühner, UFO, Pilze, Disco, Meteoriten |
 | `items.js` | alle Waffen mit Preisen, Schaden und Texten, dazu Sonderregeln und Teams |
 | `ai.js`, `match.js` | Computergegner, Runden, Geld, Laden |

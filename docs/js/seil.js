@@ -1,9 +1,9 @@
 'use strict';
-/* Alles, was es nur in den Riesenwelten gibt: laufen und hüpfen in Höhlen, das Ninja-Seil, Rückstoß
+/* Alles, was es nur in den Riesenwelten gibt: laufen und hüpfen zwischen Boden und Inseln, das Ninja-Seil, Rückstoß
    und die Waffen mit eigener Lunte (Super-Banane, Heilige Granate, Dynamit, Schaf).
-   Gehört zur Schlacht (Sim) und läuft nur beim Gastgeber. */
+   Gehört zur Schlacht (Sim). Bestimmend ist der Gastgeber, für den eigenen Turm rechnet jedes Gerät schon voraus (vorlauf.js). */
 
-const SEIL = { max: 980, min: 62, v: 2300, einholen: 340, kraft: 560, dampf: 17 };   // Reichweite, kürzestes Seil, Tempo des Hakens, Einholen je Sekunde, Schwung, Dampf je Schuss
+const SEIL = { max: 980, min: 62, v: 3400, einholen: 420, kraft: 640, zug: 1.65, dampf: 12, absprung: 1.08 };   // Reichweite, kürzestes Seil, Tempo des Hakens, Einholen je Sekunde, Schwung, Schwere am Seil, Dampf je Schuss, Tempo beim Loslassen
 const RUMPF = 44 + LEGLIFT, UMFANG = 30;   // Schwerpunkt über den Füßen und Radius, mit dem ein Turm anstößt
 const BANINI = { n: 6, r: 80, d: 36, warte: 4.5 }, LUNTE = { banane: 5.5, granate: 7, dynamit: 4, schaf: 9 };
 const ZUENDBAR = new Set(['banane', 'banini', 'schaf']);   // darauf wartet der zweite Druck auf Feuer
@@ -11,9 +11,9 @@ const VORGABE = { banane: 1, dynamit: 2, schaf: 2, portal: 1 };   // gibt es zum
 
 Object.assign(Sim.prototype, {
   _rumpf(t) { return (RUMPF - (t.legs ? 0 : LEGLIFT)) * WUCHS[t.gr][0]; },
-  /* irgendein trockener Platz zum Stehen, auch in Höhlen */
-  _irgendwo(luft = 120, hoehle) {
-    const T = this.terrain; for (let v = 0; v < 60; v++) { const i = Math.round((160 + this.rng() * (this.W - 320)) / STEP), k = ((this.rng() * T.s[i].length) / 3) | 0; if (hoehle && !k && v < 40) continue; const p = T.platz(i, k * 3, luft); if (p && p.rau < 60 && !this.towers.some(t => Math.abs(t.x - p.x) < 95 && Math.abs(t.y - p.y) < 160)) return p; } return null;
+  /* irgendein trockener Platz zum Stehen, oben: möglichst auf einer Insel */
+  _irgendwo(luft = 120, oben) {
+    const T = this.terrain; for (let v = 0; v < 60; v++) { const i = Math.round((160 + this.rng() * (this.W - 320)) / STEP), k = ((this.rng() * T.s[i].length) / 3) | 0; if (oben && k * 3 === T.s[i].length - 3 && v < 40) continue; const p = T.platz(i, k * 3, luft); if (p && p.rau < 60 && !this.towers.some(t => Math.abs(t.x - p.x) < 95 && Math.abs(t.y - p.y) < 160)) return p; } return null;
   },
   _schaetze(n) { for (let i = 0; i < n; i++) { const p = this._irgendwo(120, i % 3 > 0); if (p) this.crates.push({ id: this.nid++, x: p.x, y: p.y, air: false, art: this.rng() < 0.2 ? 1 + ((this.rng() * 2) | 0) : 0 }); } },
   /* freie Stelle für einen Turm nahe (x,y); y sind die Füße */
@@ -24,7 +24,7 @@ Object.assign(Sim.prototype, {
     const frei = this.live && t.frozen <= 0 && !(t.tanz > 0), mv = frei ? t.move : 0, ho = frei ? t.hoch : 0;
     if (t.seil?.st === 0) this._hakenFliegt(t, dt);
     if (t.air) this._fliegt(t, dt, mv, ho); else this._geht(t, dt, mv, ho);
-    if (!t.alive) return; t.steam = Math.min(100, t.steam + (t.air ? (t.seil ? 4 : 9) : 24) * dt);
+    if (!t.alive) return; t.steam = Math.min(100, t.steam + (t.air ? (t.seil ? 7 : 11) : 24) * dt);
     if (t.y > this.water + 30 + LEGLIFT) this.drip(t, this.hp * 0.2, dt, -1, 'wasser');
   },
   _geht(t, dt, mv, ho) {
@@ -37,13 +37,15 @@ Object.assign(Sim.prototype, {
   },
   _fliegt(t, dt, mv, ho) {
     const T = this.terrain, S = t.seil?.st === 1 ? t.seil : null, hb = this._rumpf(t), nass = t.y - 40 > this.water;
-    t.vy += this.g * dt * (nass ? 0.35 : 1); t.vx += this.wind * (S ? 0.12 : 0.25) * dt;
+    t.vy += this.g * dt * (nass ? 0.35 : S ? SEIL.zug : 1);   // am Seil zieht es stärker, sonst schwingt man wie in Honig
+    t.vx += this.wind * (S ? 0.12 : 0.25) * dt;
     if (S) {
       if (!T.normale(S.p[0][0], S.p[0][1], 9)) { this._seilLos(t); return; }   // der Halt wurde weggesprengt
-      const P = S.p.at(-1), dx = t.x - P[0], dy = t.y - hb - P[1], d = Math.sqrt(dx * dx + dy * dy) || 1, k = mv * SEIL.kraft * (dy > 0 ? 1 : 0.4) * dt; t.vx += (dy / d) * k; t.vy -= (dx / d) * k;
-      S.L = clamp(S.L + ho * SEIL.einholen * dt, SEIL.min + S.fix, SEIL.max); const z = 1 - 0.14 * dt; t.vx *= z; t.vy *= z;
+      const P = S.p.at(-1), dx = t.x - P[0], dy = t.y - hb - P[1], d = Math.sqrt(dx * dx + dy * dy) || 1, k = mv * SEIL.kraft * this._schub(t, mv, dx, dy, d) * dt; if (S.auf && (ho || S.L <= S.auf + 1)) S.auf = 0; if (S.auf) ho = -1;   // frisch angehängt: von selbst hochziehen, bis der Schwung frei über den Boden geht
+      t.vx += (dy / d) * k; t.vy -= (dx / d) * k;
+      S.L = clamp(S.L + ho * SEIL.einholen * dt, SEIL.min + S.fix, SEIL.max); const z = 1 - (mv ? 0.1 : 0.34) * dt; t.vx *= z; t.vy *= z;
     } else {
-      if (t.chute && !t.jump) t.vy = Math.min(t.vy, 95); if (mv && Math.abs(t.vx + mv * 5) < Math.max(190, Math.abs(t.vx))) t.vx += mv * 300 * dt;
+      if (t.chute && !t.jump) t.vy = Math.min(t.vy, 95); if (mv && Math.abs(t.vx + mv * 7) < Math.max(230, Math.abs(t.vx))) t.vx += mv * 420 * dt;
       if (!t.jump) t.vx *= 1 - 0.12 * dt;
     }
     if (nass) { const z = 1 - 2.2 * dt; t.vx *= z; t.vy *= z; }
@@ -57,12 +59,13 @@ Object.assign(Sim.prototype, {
       if (S) { t.y = g; if (t.vy > 0) t.vy *= -0.2; t.vx *= 1 - 5 * h; continue; }
       this._landet(t, g); return;
     }
+    if (S) { const g = T.fuss(t.x, 22, t.y); S.steht = Math.abs(g - t.y) < 9 && Math.abs(t.vx) + Math.abs(t.vy) < 130 && ho >= 0 ? (S.steht || 0) + dt : 0; if (S.steht > 0.35) { t.y = g; this._seilLos(t); Object.assign(t, { air: false, vx: 0, vy: 0 }); return; } }   // wer wieder steht, braucht kein Seil mehr
     if (S) { const P = S.p.at(-1), d = Math.hypot(t.x - P[0], t.y - hb - P[1]); if (d > S.L - S.fix + 5) S.L = Math.min(SEIL.max, S.fix + d); }   // klemmt der Turm, gibt das Seil nach
   },
   _landet(t, g) {
     const v = t.vy, fall = (v * v) / (2 * this.g); Object.assign(t, { y: g, air: false, vx: 0, vy: 0 });
     if (t.jump) { this._stampft(t); return; } if (v < 190) return; this.emit('land', t.id, Math.round(Math.min(fall, 200)));
-    if (fall > 260 && !t.chute) { const k = t.lastHit >= 0 && this.t - t.lastHitT < 6; this.nr = k ? t.lastNr : 0; this.hurt(t, Math.min(40, (fall - 260) * 0.11), k ? t.lastHit : -1, 'sturz'); this.nr = 0; }
+    if (fall > 460 && !t.chute) { const k = t.lastHit >= 0 && this.t - t.lastHitT < 6; this.nr = k ? t.lastNr : 0; this.hurt(t, Math.min(25, (fall - 460) * 0.07), k ? t.lastHit : -1, 'sturz'); this.nr = 0; }
   },
   /* der Rumpf stößt an Wände und Decken */
   _anstossen(t, hb, federn) {
@@ -76,24 +79,31 @@ Object.assign(Sim.prototype, {
   },
 
   /* --- Ninja-Seil ---------------------------------------------------
-     t.seil: st 0 Haken fliegt (x, y, vx, vy), 1 hängt. p: Knickpunkte vom Haken bis zum letzten [x, y, Drehsinn], L: Länge, fix: davon hinter dem letzten Knick */
-  seil(t, ang = t.ang, hilf = 0) {
-    if (!this.welt || !t.alive || !this.live || t.frozen > 0 || t.ufo) return false; if (t.seil) { this._seilLos(t); return true; }
-    if (t.steam < SEIL.dampf || this.t < (t.seilT || 0)) return false; t.steam -= SEIL.dampf; t.seilT = this.t + 0.15; if (hilf) ang = this._halt(t, ang); const a = rad(ang), c = Math.cos(a), s = -Math.sin(a);
+     t.seil: st 0 Haken fliegt (x, y, vx, vy), 1 hängt. p: Knickpunkte vom Haken bis zum letzten [x, y, Drehsinn], L: Länge, fix: davon hinter dem letzten Knick, auf: bis hierher zieht es von selbst.
+     art: 0 im Wechsel an und los, 1 ebenso mit Zielhilfe, 2 nur loslassen, 3 nur werfen (mit Zielhilfe) */
+  seil(t, ang = t.ang, art = 0) {
+    if (!this.welt || !t.alive || !this.live || t.frozen > 0 || t.ufo) return false; if (t.seil) { this._seilLos(t); if (art < 3) return true; t.seilT = 0; } else if (art === 2) return false;
+    if (t.steam < SEIL.dampf || this.t < (t.seilT || 0)) return false; t.steam -= SEIL.dampf; t.seilT = this.t + 0.1; if (art) ang = this._halt(t, ang); const a = rad(ang), c = Math.cos(a), s = -Math.sin(a);
     t.seil = { st: 0, x: t.x + c * 20, y: t.y - this._rumpf(t) + s * 20, vx: c * SEIL.v, vy: s * SEIL.v, p: [], L: 0, fix: 0 }; this.emit('seil', t.id, 1, Math.round(t.x), Math.round(t.y - 80)); return true;
   },
   /* Zielhilfe: Ist in dieser Richtung nichts zum Festhalten, nimmt der Haken die nächstliegende, in der etwas ist */
-  _halt(t, ang) { const y = t.y - this._rumpf(t); for (const d of [0, 5, -5, 10, -10, 16, -16, 23, -23, 31, -31]) { const a = rad(ang + d), l = this.terrain.strahl(t.x, y, Math.cos(a), -Math.sin(a), SEIL.max - 20, 9); if (l > 70) return ang + d; } return ang; },
-  _seilLos(t) { if (!t.seil) return; const hing = t.seil.st === 1; t.seil = null; t.seilT = this.t + 0.12; t.fallFrom = t.y; if (hing) this.emit('seil', t.id, 0, Math.round(t.x), Math.round(t.y - 80)); },
+  _halt(t, ang) { return seilHalt(this.terrain, t.x, t.y - this._rumpf(t), ang) ?? ang; },
+  _seilLos(t) { if (!t.seil) return; const hing = t.seil.st === 1; t.seil = null; t.seilT = this.t + 0.05; t.fallFrom = t.y; if (hing) { t.vx *= SEIL.absprung; t.vy *= t.vy < 0 ? SEIL.absprung : 1; if (Math.abs(t.vx) > 150) t.vy -= 45; } if (hing) this.emit('seil', t.id, 0, Math.round(t.x), Math.round(t.y - 80)); },
   _hakenFliegt(t, dt) {
     const S = t.seil, T = this.terrain, hb = this._rumpf(t), n = 10, x = t.x, y = t.y - hb; for (let i = 0; i < n; i++) {
       S.x += (S.vx * dt) / n; S.y += (S.vy * dt) / n; const dx = S.x - x, dy = S.y - y, d = Math.sqrt(dx * dx + dy * dy);
       if (d > SEIL.max || S.x < 0 || S.x > this.W || S.y > this.water) { t.seil = null; t.seilT = this.t + 0.12; this.emit('seil', t.id, 3, Math.round(S.x), Math.round(S.y)); return; }
       if (!T.fest(S.x, S.y)) continue;
-      S.x -= S.vx * 0.0016; S.y -= S.vy * 0.0016; Object.assign(S, { st: 1, p: [[S.x, S.y, 0]], L: Math.max(SEIL.min, d * 0.97), fix: 0 });
+      S.x -= S.vx * 0.0016; S.y -= S.vy * 0.0016; Object.assign(S, { st: 1, p: [[S.x, S.y, 0]], L: Math.max(SEIL.min, d * 0.97), fix: 0 }); S.auf = this._freiSchwung(t, S, hb); if (S.L < S.auf) { S.L = S.auf; S.auf = 0; }   // sehr nah am Halt: etwas Leine geben, an 80 Punkten Seil schwingt nichts
+     
       if (!t.air) Object.assign(t, { air: true, vx: t.lauf || 0, vy: -40, y: t.y - 2 }); t.jump = false; t.fallFrom = t.y; this.emit('seil', t.id, 2, Math.round(S.x), Math.round(S.y)); return;
     }
   },
+  /* Pfeil halten holt Schwung wie auf der Schaukel: kräftig schieben, solange es in diese Richtung geht, beim Zurückschwingen fast nur laufen lassen,
+     und ganz vorn aufhören. Sonst klebt man schräg unter der Insel, statt zu schwingen. */
+  _schub(t, mv, dx, dy, d) { const v = (t.vx * dy - t.vy * dx) / d, vorn = (dx * mv) / d; return dy < 0 ? 0.35 : v * mv < (vorn > 0.12 ? 45 : -30) ? 0.12 : clamp((0.93 - vorn) * 4, 0, 1); },
+  /* So kurz muss das Seil sein, damit man unter dem Haken durchschwingt, ohne am Boden zu schleifen */
+  _freiSchwung(t, S, hb) { const T = this.terrain, [px, py] = S.p[0], r = px < t.x ? -1 : 1; let g = this.water; for (let d = -120; d <= 280; d += 40) { const b = T.boden(clamp(px + d * r, 0, this.W), Math.max(py + 60, t.y - 40)); if (b > py + 160) g = Math.min(g, b); } return Math.max(150, Math.min(g - py - hb - 36, S.L * 0.86)); },
   /* Länge einhalten: Das Seil zieht, schiebt aber nicht */
   _halten(t, S, hb, ho) {
     const P = S.p.at(-1), l = S.L - S.fix, dx = t.x - P[0], dy = t.y - hb - P[1], d = Math.sqrt(dx * dx + dy * dy) || 1; if (d <= l) return; const a = dx / d, b = dy / d;
@@ -149,6 +159,20 @@ Object.assign(Sim.prototype, {
     s.x += s.dir * 170 * dt; if (s.rt > 1.6) { s.rt = 0; if (this.rng() < 0.5) this.emit('maeh', Math.round(s.x), Math.round(s.y)); }
   },
 });
+
+/* Halt möglichst genau in Richtung ang, sonst der nächste daneben, sonst der beste auf dieser Seite */
+const seilHalt = (T, x, y, ang) => { for (const d of [0, 5, -5, 10, -10, 16, -16, 23, -23, 31, -31]) { const a = rad(ang + d), l = T.strahl(x, y, Math.cos(a), -Math.sin(a), SEIL.max - 20, 9); if (l > 70) return ang + d; } return seilWahl(T, x, y, Math.cos(rad(ang)) < 0 ? -1 : 1, ang, true); };
+/* Der beste Halt vom Punkt (x,y) aus, als Winkel; null: nichts in Reichweite. dir −1/1: schräg voraus in diese Richtung (rundum: notfalls auch zurück), 0: möglichst nah am Winkel ang.
+   Am Handy zielt damit der Seilknopf von selbst. */
+const seilWahl = (T, x, y, dir, ang = 90, rundum = false) => {
+  let best = null, bs = 1e9; for (let w = 16; w <= 164; w += 4) { const a = rad(w), l = T.strahl(x, y, Math.cos(a), -Math.sin(a), SEIL.max - 24, 12); if (l < 110 || l * Math.sin(a) < 80) continue; const vorn = dir > 0 ? w : 180 - w; if (dir && vorn > 100 && !rundum) continue; const s = (dir ? Math.abs(vorn - 52) * 3 + (vorn > 96 ? 260 : 0) : Math.abs(w - ang) * 4) + Math.abs(l - 400) * 0.35 + (l < 210 ? 140 : 0); if (s < bs) { bs = s; best = w; } }
+  // von einer Insel aus liegt die nächste oft auf gleicher Höhe oder etwas tiefer: dann eben flach hinüber, aber nur über einen Abgrund hinweg
+  if (best === null) for (const w of [12, 8, 4, 0, -4, -8, -12, -17, -22]) for (const q of dir ? [dir] : [1, -1]) { const c = q * Math.cos(rad(w)), s = -Math.sin(rad(w)), l = T.strahl(x, y, c, s, SEIL.max - 24, 12); if (l < 200) continue; let tief = false; for (let d = 60; d < l && !tief; d += 30) tief = T.boden(x + c * d, y + s * d) > y + 260; if (tief) return q > 0 ? w : 180 - w; }
+  return best;
+};
+
+/* Halt schräg voraus. Zurück nur, wenn unten Wasser ist: Sonst reißt es einen aus dem Flug nach hinten, sobald man an einer Insel vorbei ist. */
+const seilVoraus = (T, x, y, dir, water) => seilWahl(T, x, y, dir, 90, T.boden(x, y) > water - 30);
 
 /* --- Computergegner in der Riesenwelt ---------------------------------
    Kommt niemand in Reichweite, geht es los: laufen, hüpfen und am Seil Richtung Gegner. */

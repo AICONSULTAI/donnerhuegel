@@ -3,8 +3,8 @@
 import fs from 'node:fs'; import vm from 'node:vm'; import assert from 'node:assert/strict';
 const dir = new URL('../docs/js/', import.meta.url); let clock = 1000;
 const ctx = vm.createContext({ console, TextEncoder, performance: { now: () => clock }, document: { hidden: false }, window: {}, location: { protocol: 'file:', hostname: '' }, setTimeout: () => 0, structuredClone, btoa, atob });
-vm.runInContext(['util', 'items', 'terrain', 'welt', 'sim', 'wirbel', 'ai', 'seil', 'match', 'geschichte', 'net'].map(f => fs.readFileSync(new URL(f + '.js', dir), 'utf8').replace("'use strict';", '')).join('\n') + '\nObject.assign(globalThis,{Match,Model,Terrain,Welt,HostNet,ClientNet,bytes,ITEM_IDS,FIREABLE,KAPITEL});', ctx);
-const { Match, Model, Terrain, Welt, HostNet, ClientNet, ITEM_IDS, FIREABLE, KAPITEL } = ctx;
+vm.runInContext(['util', 'items', 'terrain', 'welt', 'sim', 'wirbel', 'ai', 'seil', 'vorlauf', 'match', 'geschichte', 'net'].map(f => fs.readFileSync(new URL(f + '.js', dir), 'utf8').replace("'use strict';", '')).join('\n') + '\nObject.assign(globalThis,{Match,Model,Terrain,Welt,HostNet,ClientNet,bytes,ITEM_IDS,FIREABLE,KAPITEL,Vorlauf,seilVoraus,WELTSTILE});', ctx);
+const { Match, Model, Terrain, Welt, HostNet, ClientNet, ITEM_IDS, FIREABLE, KAPITEL, Vorlauf, seilVoraus, WELTSTILE } = ctx;
 
 function run({ limit, loss, humans, rounds, seconds, teams = 0, welt = 0 }) {
   const gesehen = {}; let partien = 0;
@@ -60,4 +60,22 @@ for (const [n, o] of [['Claude-Raum, 5 % Verlust', { limit: 3900, loss: 0.05, hu
     if (m.phase === 'battle' && s && f % 600 === 599) { m.paused = true; } if (m.paused && f % 600 === 149) { for (const c of cs) if (c.net && !c.net.link.off && c.net.ack !== -1 && !(c.i === 0 && t % 50 > 28 && t % 50 < 40)) { checks++; assert.equal(c.T.checksum(), m.sim.terrain.checksum(), 'Gelände bei ' + c.i); assert.equal(c.model.players.map(p => p.fig).join(), m.players.map(p => p.fig || '').join(), 'Figuren'); } m.paused = false; }
   }
   assert.ok(finale, 'kommt nicht bis zum Abspann: ' + m.phase + ' ' + m.L?.k); for (const c of cs) { assert.equal(c.model.phase, 'final'); assert.deepEqual({ ...c.model.alle }, { ...m.L.alle }, 'Sterne'); assert.equal(c.model.players.length, 4); assert.equal(!!c.model.me, c.i < 3); } for (const k of ['auf', 'wumms', 'sag', 'szene', 'ziel', 'bau', 'hilfe']) assert.ok(da[k] > 0, k + ' kommt nicht an'); assert.ok(checks > 4, 'zu wenig Vergleiche'); assert.ok(groesste <= 3940); console.log('ok  Abenteuer im Raum', JSON.stringify({ größtesPaket: groesste, Vergleiche: checks, Sterne: Object.values(m.L.alle).join(''), Dauer: Math.round(finale / 60) }));
+}
+
+/* Vorausberechnung am Seil: Der Mitspieler sieht den eigenen Turm sofort reagieren, und zwar dort, wo ihn der Gastgeber etwas später auch hat. */
+for (const [name, weg, streu, loss] of [['gutes Netz', 25, 15, 0], ['Mobilfunk', 70, 45, 0.04]]) {
+  WELTSTILE.length = 0; WELTSTILE.push('sanft'); const nodes = new Map(), wire = [], link = id => { const L = { id, limit: 60000, delay: 120, onState() {}, onLeave() {}, close() {}, send(o) { const s = JSON.stringify(o); for (const k of nodes.keys()) if (k !== id && Math.random() >= loss) wire.push([clock + weg + Math.random() * streu, k, id, s]); } }; nodes.set(id, L); return L; };
+  let net; const m = new Match({ cpu: 1, rounds: 3, multi: true, welt: 2, wirbel: 0 }, ev => net.event(ev)); net = new HostNet(link('gastgeber'), m); m.addPlayer({ uid: 'host0000', name: 'Gastgeber', color: 0, design: 0 }); m.fillBots(); const c = { model: new Model() }; c.model.uid = 'gast0000';
+  c.net = new ClientNet(link('gast'), { uid: 'gast0000', name: 'Gast', color: 1, design: 1 }, ev => { c.model.apply(ev); if (ev[0] === 'round') c.T = Welt.generate(ev[2], ev[5], ev[6], ev[4]); else if (ev[0] === 'op') c.T.apply(ev.slice(1)); }); const V = new Vorlauf(), spur = [], hier = [], wartet = []; let bereit = 0, an = 0, zug = null, x0 = 0, ruck = 0, vor = null;
+  for (let f = 0; f < 60 * 45; f++) {
+    clock += 1000 / 60; for (let i = wire.length - 1; i >= 0; i--) if (wire[i][0] <= clock) { const [, to, from, s] = wire.splice(i, 1)[0]; nodes.get(to).onState(from, JSON.parse(s)); }
+    if (f === 90) m.start(); m.tick(1 / 60); net.tick(1 / 60); c.net.tick(1 / 60); const s = m.sim, id = c.net.pid, h = s && id >= 0 && s.tower(id); if (!h || !s.live || !c.model.live) continue;
+    if (!bereit) { bereit = f; for (const p of m.players) p.bot = null; s.wind = s.windGoal = 0; s.windT = s.crateT = s.floodAt = 1e9; for (const t of s.towers) { t.hp = t.maxHp = 9e4; if (t !== h) t.x = s.W - 100; } Object.assign(h, { x: 500, y: s.terrain.at(500), air: false }); x0 = 500; } spur.push([clock, h.x, h.y]); if (f - bereit < 90) continue;
+    let S = c.net.state(); if (!S) continue; S = V.bild(S, c.net, id, { terrain: c.T, live: c.model.live, regel: '' }, 1 / 60, clock); const t = S.towers.find(q => q.id === id); hier.push([clock, t.x, t.y]); assert.ok(Number.isFinite(t.x + t.y)); if (vor) ruck = Math.max(ruck, Math.hypot(t.x - vor[0], t.y - vor[1])); vor = [t.x, t.y];
+    const mv = Math.floor((f - bereit) / 900) % 2 ? -1 : 1; V.eingabe(clock, mv, 0); c.net.setInput({ ang: 45, pow: 50, weapon: 'kugel', move: mv, hoch: 0 }); if (zug && !!t.seil === zug[1]) { wartet.push(clock - zug[0]); zug = null; }
+    if (!t.seil && clock - an > 260 && (!t.air || t.vy > -20)) { const w = seilVoraus(c.T, t.x, t.y - 80, mv, S.water); if (w !== null) { an = clock; zug = [clock, true]; V.seil(clock, w, 3); c.net.cmd('seil', w, 3); } } else if (t.seil?.st === 1 && ((t.x - t.seil.p.at(-1)[0]) * mv > 110 || clock - an > 2600)) { an = clock; zug = [clock, false]; V.seil(clock, 0, 2); c.net.cmd('seil', 0, 2); }
+  }
+  // Der Gastgeber rechnet, bevor er seinen Platz aufschreibt, der Gast danach: das ist genau ein Bild Unterschied
+  const hin = c.net.up + net.t0, d = []; let k = 0; for (const [z, x, y] of hier) { while (k < spur.length && spur[k][0] < z + hin - 17) k++; if (k < spur.length) d.push(Math.hypot(spur[k][1] - x, spur[k][2] - y)); } d.sort((a, b) => a - b); wartet.sort((a, b) => a - b); const q = (a, u) => Math.round(a[(a.length * u) | 0]);
+  assert.ok(wartet.length > 25, 'zu wenig geschwungen: ' + wartet.length); assert.ok(q(wartet, 0.9) <= 40, 'Seil reagiert träge: ' + q(wartet, 0.9)); assert.ok(q(d, 0.5) < (loss ? 32 : 6), 'Vorausberechnung daneben: ' + q(d, 0.5)); assert.ok(q(d, 0.95) < 260); console.log('ok  Vorausberechnung am Seil,', name, JSON.stringify({ Hinweg: Math.round(hin), Reaktion: q(wartet, 0.9), Abweichung: q(d, 0.5), schlimmste5Prozent: q(d, 0.95), größterSprung: Math.round(ruck), Seilwürfe: wartet.length }));
 }

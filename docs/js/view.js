@@ -44,7 +44,7 @@ class View {
     this.noise = this.c.createPattern(this._noiseTile(), 'repeat');
   }
   _hoehenRunde([, , seed, , style, W, n], packed) {
-    const T = this.terrain = Terrain.generate(seed, W, n, style); this.kacheln = this.ueber = this.wand = null;
+    const T = this.terrain = Terrain.generate(seed, W, n, style); this.kacheln = this.ueber = null;
     this.h0 = Float32Array.from(T.h); this.cov = new Float32Array(T.n).fill(1); this.burn = new Float32Array(T.n);
     this.gTop = new Float32Array(T.n); this.gBot = new Float32Array(T.n); this.off = new Float32Array(T.n); this.vel = new Float32Array(T.n); this.act = new Uint8Array(T.n); this.falling = 0;
     if (packed) { const p = Terrain.unpack(W, packed); for (let i = 0; i < T.n; i++) { if (p.h[i] > T.h[i] + 3) { this.cov[i] = 0; } T.h[i] = p.h[i]; } }
@@ -284,7 +284,7 @@ class View {
     const sh = this.reduced ? 0 : this.shake * this.shake * 16, ox = (noise1(this.t * 23, 1) - 0.5) * 2 * sh, oy = (noise1(this.t * 23, 2) - 0.5) * 2 * sh, s = this.cam.s;
     this.ox = this.vw / 2 - this.cam.x * s + ox; this.oy = this.vh / 2 - this.cam.y * s + oy; c.setTransform(s * d, 0, 0, s * d, this.ox * d, this.oy * d);
     this.vl = -this.ox / s; this.vr = this.vl + this.vw / s; this.vt = -this.oy / s; this.vb = this.vt + this.vh / s;
-    if (this.welt) this._drawWand(c); this._drawTrees(c); for (const h of this.holes.values()) this._drawHole(c, h); this._drawDiscos(c, fd); if (S.ufo) this._drawStrahl(c, S.ufo);
+    this._drawTrees(c); for (const h of this.holes.values()) this._drawHole(c, h); this._drawDiscos(c, fd); if (S.ufo) this._drawStrahl(c, S.ufo);
     if (this.welt) this._drawSeile(c, S); for (const t of S.towers) this._drawTower(c, t, ui, fd);
     if (this.welt) this._drawWelt(c); else this._drawTerrain(c); for (const h of S.huehner || []) this._drawHuhn(c, h, fd); this._drawCrates(c, S); this._drawAim(c, S, ui); this._drawShots(c, S, fd); this._drawFx(c, false); this._drawWater(c); this._drawFx(c, true);
     for (const t of S.towers) this._drawOverTower(c, t, ui); for (const t of S.towers) if (t.geist && !t.alive) this._drawGeist(c, t, ui, fd); this._drawPlanes(c); if (S.ufo) this._drawUfo(c, S.ufo, fd); this._drawBlitze(c, dt);
