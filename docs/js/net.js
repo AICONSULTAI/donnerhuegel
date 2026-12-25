@@ -7,7 +7,7 @@
    Jeder schickt nur seinen aktuellen Stand; was ankommen MUSS, bleibt so lange darin,
    bis es quittiert ist. Verlorene Pakete schaden deshalb nicht. */
 
-const PROTO = 6;
+const PROTO = 7;
 const CODE_CHARS = 'BCDFGHJKLMNPRSTVWXZ';
 const newCode = () => Array.from({ length: 4 }, () => CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]).join('');
 const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
@@ -125,7 +125,7 @@ class HostNet {
     const m = this.m, old = m.players.find(p => p.uid === P.uid && p.uid);
     if (old) { P.pid = old.id; old.peer = peer; for (const [k, o] of this.peers) if (o !== P && o.pid === old.id) this.peers.delete(k); m.setConn(old.id, true); return; }
     if (g.w) return;                       // Leinwand: schaut nur zu
-    if (m.cfg.geschichte) { const p = m._springtEin(P.uid, g.n, peer); if (!p) return; P.pid = p.id; if (m.phase === 'lobby') { if (DESIGNS[g.d]) p.design = g.d; m._roster(); } else { m._roster(); m._inv(p); m.spuke(p); } return; }   // zwei Helden, mehr nicht
+    if (m.cfg.geschichte) { const p = m._springtEin(P.uid, g.n, peer, g.c, g.d); if (!p) return; P.pid = p.id; if (m.phase === 'lobby') { if (DESIGNS[g.d]) p.design = g.d; m.fillBots(); } else { m._roster(); m._inv(p); m.spuke(p); } return; }   // vier Helden, mehr nicht
     if (m.phase === 'lobby' || m.phase === 'shop') { if (m.players.length >= 6) { const b = m.players.findLastIndex(p => p.ai >= 0); if (b < 0) return; m.players.splice(b, 1); } const p = m.addPlayer({ uid: P.uid, name: g.n, color: g.c, design: g.d, peer }); if (p) { P.pid = p.id; if (m.phase === 'shop') { p.money = Math.max(...m.players.map(q => q.money), 600); m._inv(p); } else m.fillBots(); } return; }
     if (m.phase === 'battle') {            // mitten in der Schlacht: Computerturm übernehmen
       const p = m.players.find(q => q.ai >= 0 && m.sim.tower(q.id)?.alive) || m.players.find(q => q.ai >= 0); if (!p) return;

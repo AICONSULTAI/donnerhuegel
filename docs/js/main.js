@@ -74,14 +74,14 @@ class App {
     Store.del('save'); const o = this.opts, m = new Match({ ...o, raum: undefined, duo: true, cpu: Math.min(o.cpu, 4) }), src = new HostSource(m), b = this.me.uid + 'b'; this._begin(src, false, true, [this.me.uid, b]);
     m.addPlayer({ ...this.me }); m.addPlayer({ uid: b, name: 'Gegenüber', design: (this.me.design + 2) % DESIGNS.length }); m.start();
   }
-  /* Das Abenteuer: allein mit Computerhelfer oder zu zweit an einer Tastatur */
+  /* Das Abenteuer: allein mit Computerhelfer, zu zweit an einer Tastatur oder im Raum mit bis zu vier Helden */
   _buchCfg(multi) { const b = this.opts.buch; return { geschichte: 1, kapitel: b.k, level: b.level, teams: 3, wirbel: 0, cpu: 0, hp: LEBEN0, rounds: KAPITEL_N, multi }; }
   startStory(duo) {
     const m = new Match(this._buchCfg(false)), src = new HostSource(m), b = this.me.uid + 'b'; this._begin(src, false, true, duo ? [this.me.uid, b] : [this.me.uid]); m.addPlayer({ ...this.me }); if (duo) m.addPlayer({ uid: b, name: HELFER[0], design: (this.me.design + 2) % DESIGNS.length }); m.start();
   }
   setBuch(k, v) { this.opts.buch[k] = v; Store.set('opts', this.opts); if (this.multi && this.isHost && this.phase === 'lobby') this.src.match.setCfg({ [k === 'k' ? 'kapitel' : k]: v }); }
   /* im Raum zwischen Schlacht und Abenteuer wechseln */
-  setModus(on) { const m = this.src.match, n = m.players.filter(p => p.ai < 0).length; if (on && n > 2) { this.ui.toast(n === 3 && !this.watch ? 'Das Abenteuer ist für zwei. Stell dieses Gerät auf „zeigt nur das Bild“, dann spielen die anderen beiden.' : 'Das Abenteuer ist für zwei. Im Raum sind schon mehr.', 6000); return; } m.setCfg(on ? this._buchCfg(true) : { ...this.opts.raum, geschichte: 0 }); }
+  setModus(on) { const m = this.src.match, n = m.players.filter(p => p.ai < 0).length; if (on && n > HELDEN) { this.ui.toast(n === HELDEN + 1 && !this.watch ? 'Das Abenteuer ist für höchstens vier. Stell dieses Gerät auf „zeigt nur das Bild“, dann spielen die anderen.' : 'Das Abenteuer ist für höchstens vier. Im Raum sind schon mehr.', 6000); return; } m.setCfg(on ? this._buchCfg(true) : { ...this.opts.raum, geschichte: 0 }); }
   resume() {
     const s = Store.get('save', null); if (!s) return; const uids = [this.me.uid, this.me.uid + 'b']; let i = 0; for (const p of s.players) if (p.ai < 0) p.uid = uids[i++];
     const m = Match.load(s), src = new HostSource(m); this._begin(src, false, true, uids.slice(0, i)); src.fresh = true; this.view.handle(['roster', m.rosterRows()]); m.resumeShop();
@@ -126,7 +126,7 @@ class App {
   }
   _hash() { const m = location.hash.match(/^#spiel-([a-z]{4})$/i); if (m && cleanCode(m[1]) !== this.code) { $('#code').value = cleanCode(m[1]); this.join(m[1]); } }
   setRoom(k, v) { this.opts.raum[k] = v; Store.set('opts', this.opts); this.src.match.setCfg({ [k]: v }); }
-  setWatch(on) { this.watch = on; const m = this.src.match, p = m.players.find(q => q.uid === this.me.uid); if (m.cfg.geschichte && !on && !p) { const h = m._springtEin(this.me.uid, this.me.name, ''); if (!h) { this.watch = true; this.ui.toast('Zwei Helden sind schon dabei.'); return; } m.setProfile(h.id, this.me.name, this.me.color, this.me.design); m._inv(h); return; } if (on && p) m.removePlayer(p.id); else if (!on && !p) { if (m.players.length >= 6) m.players.splice(m.players.findLastIndex(q => q.ai >= 0), 1); m.addPlayer(this.me); } m.fillBots(); }
+  setWatch(on) { this.watch = on; const m = this.src.match, p = m.players.find(q => q.uid === this.me.uid); if (m.cfg.geschichte && !on && !p) { const h = m._springtEin(this.me.uid, this.me.name, '', this.me.color, this.me.design); if (!h) { this.watch = true; this.ui.toast('Vier Helden sind schon dabei.'); return; } m.setProfile(h.id, this.me.name, this.me.color, this.me.design); m._inv(h); return; } if (on && p) m.removePlayer(p.id); else if (!on && !p) { if (m.players.length >= 6) m.players.splice(m.players.findLastIndex(q => q.ai >= 0), 1); m.addPlayer(this.me); } m.fillBots(); }
   startRoom() { if (this.src.match.players.length > 1) this.src.match.start(); }
   lost(text) { if (this.gone) return; this.gone = true; const t = text; this.home(); this.ui.stop(t); this.gone = false; }
 

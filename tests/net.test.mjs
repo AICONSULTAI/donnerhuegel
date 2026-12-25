@@ -39,18 +39,18 @@ for (const [n, o] of [['Claude-Raum, 5 % Verlust', { limit: 3900, loss: 0.05, hu
   assert.equal(sent.filter(o => o.bye).length, 1); assert.equal(sent.at(-1).bye, 1, 'nach dem Abschied kam noch ein Paket'); console.log('ok  Abschied bleibt das letzte Paket');
 }
 
-/* Abenteuer im Raum: Gastgeber und ein Freund sind die Helden, ein Dritter schaut zu, beide mit Paketverlust.
-   Der Freund kommt erst mitten im ersten Kapitel dazu und hat zwischendurch Funklöcher. */
+/* Abenteuer im Raum: Gastgeber und drei Freunde sind die Helden, ein Fünfter schaut zu, alle mit Paketverlust.
+   Die Freunde kommen erst mitten im ersten Kapitel dazu, einer hat zwischendurch Funklöcher. */
 {
   const nodes = new Map(), wire = [], da = {}; let net, groesste = 0, fertig = 0, checks = 0; const loss = 0.12, link = id => { const L = { id, limit: 3900, delay: 150, onState() {}, onLeave() {}, close() {}, send(o) { const s = JSON.stringify(o); groesste = Math.max(groesste, Buffer.byteLength(s)); for (const k of nodes.keys()) if (k !== id && Math.random() > loss && !nodes.get(k).off && !L.off) wire.push([clock + 20 + Math.random() * 90, k, id, s]); } }; nodes.set(id, L); return L; };
   const m = new Match({ geschichte: 1, kapitel: 1, level: 0, teams: 3, wirbel: 0, cpu: 0, multi: true }, ev => net.event(ev)); net = new HostNet(link('gastgeber'), m); m.addPlayer({ uid: 'host0000', name: 'Gastgeber', color: 0, design: 0 }); m.fillBots(); assert.equal(m.players.length, 2); assert.ok(m.players[1].ai >= 0);
-  const cs = [9, 11].map((at, i) => ({ at, i, uid: 'freund0' + i })), zahl = k => { da[k] = (da[k] || 0) + 1; }; let finale = null;
+  const cs = [9, 14, 19, 24].map((at, i) => ({ at, i, uid: 'freund0' + i })), zahl = k => { da[k] = (da[k] || 0) + 1; }; let finale = null;
   for (let f = 0; f < 60 * 420 && fertig < 1; f++) {
     clock += 1000 / 60; const t = f / 60; for (let i = wire.length - 1; i >= 0; i--) if (wire[i][0] <= clock) { const [, to, from, s] = wire.splice(i, 1)[0]; if (!nodes.get(to).off) nodes.get(to).onState(from, JSON.parse(s)); }
     for (const c of cs) {
       if (!c.net && t >= c.at) { c.model = new Model(); c.model.uid = c.uid; c.net = new ClientNet(link('freundkennung' + c.i), { uid: c.uid, name: 'Freund ' + c.i, color: c.i + 1, design: 1 }, ev => { c.model.apply(ev); if (['auf', 'wumms', 'sag', 'szene'].includes(ev[0])) zahl(ev[0]); if (ev[0] === 'sync' && ev[1].sz) zahl('szene'); if (ev[0] === 'round') c.T = Terrain.generate(ev[2], ev[5], ev[6], ev[4]); else if (ev[0] === 'op') c.T.apply(ev.slice(1)); else if (ev[0] === 'sync' && ev[1].ro) { const r = ev[1].ro; c.T = Terrain.generate(r[2], r[5], r[6], r[4]); c.T.h.set(Terrain.unpack(r[5], ev[1].h).h); } }); }
       if (!c.net) continue; c.net.link.off = c.i === 0 && t % 50 > 30 && t % 50 < 34; c.net.tick(1 / 60); const S = c.net.state(); if (S?.towers) { if (S.ziel) zahl('ziel'); if (S.towers.some(q => q.bau > 0)) zahl('bau'); if (S.towers.some(q => q.hilfe)) zahl('hilfe'); }
-      const me = c.model.me; if (me && f % 30 === c.i) { assert.equal(c.i, 0, 'der Dritte darf nicht mitspielen'); if (c.model.phase === 'battle') { c.net.setInput({ ang: 60, pow: 55, weapon: 'kugel', move: 0 }); c.net.cmd('fire', 'kugel', 60, 55); } else c.net.cmd('ready', 1); }
+      const me = c.model.me; if (me && f % 30 === c.i) { assert.ok(c.i < 3, 'der Fünfte darf nicht mitspielen'); if (c.model.phase === 'battle') { c.net.setInput({ ang: 60, pow: 55, weapon: 'kugel', move: 0 }); c.net.cmd('fire', 'kugel', 60, 55); } else c.net.cmd('ready', 1); }
     }
     if (f === 90) m.start(); if (m.phase !== 'battle' && f % 60 === 0) m.cmd(0, 'ready', 1); const s = m.sim, L = m.L;
     if (m.phase === 'battle' && s.live && !s.over && !m.paused && f % 300 === 200) {   // nachhelfen: Treffer von beiden, ein Held fällt um, der andere steht daneben, das Ziel rückt näher
@@ -59,5 +59,5 @@ for (const [n, o] of [['Claude-Raum, 5 % Verlust', { limit: 3900, loss: 0.05, hu
     m.tick(1 / 60); net.tick(1 / 60); if (m.phase === 'final' && !finale) finale = f; if (finale && f > finale + 180) fertig = 1;
     if (m.phase === 'battle' && s && f % 600 === 599) { m.paused = true; } if (m.paused && f % 600 === 149) { for (const c of cs) if (c.net && !c.net.link.off && c.net.ack !== -1 && !(c.i === 0 && t % 50 > 28 && t % 50 < 40)) { checks++; assert.equal(c.T.checksum(), m.sim.terrain.checksum(), 'Gelände bei ' + c.i); assert.equal(c.model.players.map(p => p.fig).join(), m.players.map(p => p.fig || '').join(), 'Figuren'); } m.paused = false; }
   }
-  assert.ok(finale, 'kommt nicht bis zum Abspann: ' + m.phase + ' ' + m.L?.k); for (const c of cs) { assert.equal(c.model.phase, 'final'); assert.deepEqual({ ...c.model.alle }, { ...m.L.alle }, 'Sterne'); assert.equal(c.model.players.length, 2); } for (const k of ['auf', 'wumms', 'sag', 'szene', 'ziel', 'bau', 'hilfe']) assert.ok(da[k] > 0, k + ' kommt nicht an'); assert.ok(checks > 4, 'zu wenig Vergleiche'); assert.ok(groesste <= 3940); console.log('ok  Abenteuer im Raum', JSON.stringify({ größtesPaket: groesste, Vergleiche: checks, Sterne: Object.values(m.L.alle).join(''), Dauer: Math.round(finale / 60) }));
+  assert.ok(finale, 'kommt nicht bis zum Abspann: ' + m.phase + ' ' + m.L?.k); for (const c of cs) { assert.equal(c.model.phase, 'final'); assert.deepEqual({ ...c.model.alle }, { ...m.L.alle }, 'Sterne'); assert.equal(c.model.players.length, 4); assert.equal(!!c.model.me, c.i < 3); } for (const k of ['auf', 'wumms', 'sag', 'szene', 'ziel', 'bau', 'hilfe']) assert.ok(da[k] > 0, k + ' kommt nicht an'); assert.ok(checks > 4, 'zu wenig Vergleiche'); assert.ok(groesste <= 3940); console.log('ok  Abenteuer im Raum', JSON.stringify({ größtesPaket: groesste, Vergleiche: checks, Sterne: Object.values(m.L.alle).join(''), Dauer: Math.round(finale / 60) }));
 }

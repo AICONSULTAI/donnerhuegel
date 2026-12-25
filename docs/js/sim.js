@@ -25,20 +25,21 @@ class Sim {
     this.regel = regel; this.g = G * schwere(regel); this.narr = narr; this.siegteam = 0;
     this.salven = []; this.nr = 0;   // jeder Schuss bekommt eine Nummer; was gerade passiert, zählt für die Nummer in nr
     const order = story ? story.platz : this._shuffle([...players.keys()]);
-    this.towers = players.map((p, i) => {
-      const da = order[i] >= 0, x = da ? this.terrain.spawns[order[i]] : -600, e = p.equip || {}, gr = p.riese ? 1 : 0;
-      const hp = Math.round(this.hp * (1 + (e.mauer ? ITEMS.mauer.hp : 0)) * (p.plus || 1));
-      return {
-        id: p.id, team: p.team || 0, x, y: this.terrain.foot(x, 22), vx: 0, vy: 0, air: false, fallFrom: 0, jump: false,
-        ang: x < W / 2 ? 55 : 125, pow: 55, move: 0, hp, maxHp: hp, acc: 0, accSrc: -1, accT: 0,
-        shield: 0, shieldT: 0, cool: 0, coolMax: 1, frozen: 0, weapon: 'kugel',
-        legs: !!e.beine, scope: !!e.rohr, chute: !!e.schirm, tempo: (e.lader ? 0.66 : 1) * (p.flink || 1),
-        steam: 100, walking: false, alive: da, geist: false, rx: da ? 0 : -600, lastHit: -1, lastHitT: -99, lastNr: 0,
-        gr, grT: gr ? Infinity : 0, stamm: gr, tanz: 0, takt: 0, schritt: 1, ufo: false,
-        held: !!story && p.team === 1 && !p.fig, bau: 0, hilfe: false, beine: !!e.beine,
-      };
-    });
+    this.towers = players.map((p, i) => this._turm(p, order[i] >= 0 ? this.terrain.spawns[order[i]] : -600, order[i] >= 0));
     this._wirbelStart(huehner, ufo);
+  }
+  /* da: steht schon auf dem Hügel, sonst kommt er erst später */
+  _turm(p, x, da) {
+    const e = p.equip || {}, gr = p.riese ? 1 : 0, hp = Math.round(this.hp * (1 + (e.mauer ? ITEMS.mauer.hp : 0)) * (p.plus || 1));
+    return {
+      id: p.id, team: p.team || 0, x, y: this.terrain.foot(x, 22), vx: 0, vy: 0, air: false, fallFrom: 0, jump: false,
+      ang: x < this.W / 2 ? 55 : 125, pow: 55, move: 0, hp, maxHp: hp, acc: 0, accSrc: -1, accT: 0,
+      shield: 0, shieldT: 0, cool: 0, coolMax: 1, frozen: 0, weapon: 'kugel',
+      legs: !!e.beine, scope: !!e.rohr, chute: !!e.schirm, tempo: (e.lader ? 0.66 : 1) * (p.flink || 1),
+      steam: 100, walking: false, alive: da, geist: false, rx: da ? 0 : -600, lastHit: -1, lastHitT: -99, lastNr: 0,
+      gr, grT: gr ? Infinity : 0, stamm: gr, tanz: 0, takt: 0, schritt: 1, ufo: false,
+      held: !!this.story && p.team === 1 && !p.fig, bau: 0, hilfe: false, beine: !!e.beine,
+    };
   }
   _shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (this.rng() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
   emit(...ev) { this.out.push(ev); }

@@ -3,7 +3,7 @@
    Sagt alles, was passiert, als Ereignis an onEvent(ev). */
 
 const BIOME_IDS = ['wiese', 'abend', 'nacht', 'frost', 'duene', 'glut'];
-const worldWidth = n => [1560, 1560, 1560, 1680, 1860, 2060, 2240][clamp(n, 0, 6)];
+const worldWidth = n => [1560, 1560, 1560, 1680, 1860, 2060, 2240, 2400, 2560][clamp(n, 0, 8)];
 const UNTERZAHL = [1.8, 6, 0.5];   // Ausgleich fürs kleinere Team: Leben = Verhältnis hoch 1,8 (höchstens sechsfach), Ladezeit = Verhältnis hoch -0,5
 const START_KIT = { drilling: 4, hopser: 2, brummer: 2, kuppel: 1, flicken: 1 };
 
@@ -29,7 +29,7 @@ class Match {
 
   /* --- Mitspieler --------------------------------------------------- */
   addPlayer({ uid = '', name, color, design, ai = -1, peer = '' }) {
-    if (this.players.length >= 6) return null;
+    if (this.cfg.geschichte ? this.helden().length >= HELDEN : this.players.length >= 6) return null;
     const used = this.players.map(p => p.id); let id = 0; while (used.includes(id)) id++;
     const free = COLORS.map((_, i) => i).filter(i => !this.players.some(p => p.color === i));
     if (color === undefined || !free.includes(color)) color = ai >= 0 ? pick(free) : free[0];

@@ -5,7 +5,7 @@
 - allein gegen 1 bis 5 Computertürme in drei Stärken
 - bis zu 6 Leute auf Handys und Laptops, bunt gemischt, über Raumcode oder QR-Code
 - zu zweit an einer Tastatur
-- Abenteuer „Der geklaute Donner“: fünf Kapitel für zwei Helden, mit Raumcode, an einer Tastatur oder allein mit Computerhelfer Krümel
+- Abenteuer „Der geklaute Donner“: fünf Kapitel für zwei bis vier Helden, mit Raumcode, zu zweit an einer Tastatur oder allein mit Computerhelfer Krümel. Je mehr Helden, desto zäher die Schurken; wer später kommt, schwebt mitten im Gefecht ein
 - jeder gegen jeden, zwei Teams oder alle Menschen gegen die Computer; Unterzahl bekommt mehr Leben und lädt schneller
 - verrückte Runden: Mondschwere, Meteoritenregen, Nebelsuppe, Orkan, Flummi-Runde, Hühnerhof. Wie oft, stellt man selbst ein
 - explosive Hühner, ein UFO, das Türme entführt, Riesen- und Zwergenpilze, eine Discokugel mit Tanzzwang, Kopfgeld auf die Krone
@@ -53,7 +53,7 @@ Feuer halten lädt die Kraft, loslassen schießt. Die Reichweite wächst gleichm
 | Fein zielen | | Umschalt | Umschalt links | Umschalt rechts |
 | Kuppel / Flickzeug | antippen | F / R | C / V | K / L |
 
-Im Abenteuer gilt dieselbe Steuerung. Fällt ein Held um, baut er sich in 20 Sekunden wieder auf; steht der andere daneben, geht es zweieinhalbmal so schnell. Treffen beide kurz nacheinander denselben Schurken, macht es Doppelwumms. Erst wenn beide gleichzeitig liegen, geht das Kapitel von vorn los. Welche Kapitel offen sind, merkt sich jeder Browser selbst.
+Im Abenteuer gilt dieselbe Steuerung. Fällt ein Held um, baut er sich in 20 Sekunden wieder auf; steht ein anderer daneben, geht es zweieinhalbmal so schnell. Treffen zwei Helden kurz nacheinander denselben Schurken, macht es Doppelwumms. Erst wenn alle gleichzeitig liegen, geht das Kapitel von vorn los. Welche Kapitel offen sind, merkt sich jeder Browser selbst.
 
 Alle Tasten lassen sich unter „Einstellungen" (Zahnrad auf der Startseite oder im Pausenmenü) umlegen, je zwei pro Aktion. Dort stehen auch Lautstärke, Musik (ab Werk aus), Ladetempo, Vibration und die Anordnung für Linkshänder. Alles bleibt im Browser gespeichert.
 

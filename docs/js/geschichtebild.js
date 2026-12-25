@@ -59,7 +59,7 @@ Object.assign(View.prototype, {
   },
   /* Ein Held wird wieder aufgebaut: Gerüst über der Ruine, am Boden die Zone, in der Helfen zählt */
   _drawBau(c, t, dt) {
-    const v = this._v(t.id), R = this.roster.get(t.id); if (!(t.bau > 0) || R?.fig) return; const x = v.rx || t.x, y = this.topAt(x) + 2, u = 1 - t.bau / TEAMWERK.bau, h = 26 + 74 * u; c.save();
+    const v = this._v(t.id), R = this.roster.get(t.id); if (!(t.bau > 0) || !R || R.fig) return; const x = v.rx || t.x, y = this.topAt(x) + 2, u = 1 - t.bau / TEAMWERK.bau, h = 26 + 74 * u; c.save();
     c.fillStyle = t.hilfe ? '#ffe27a' : 'rgba(255,243,220,.7)'; for (let d = -TEAMWERK.nah; d <= TEAMWERK.nah; d += 20) { const q = clamp(x + d, 0, this.W); c.beginPath(); c.ellipse(q, this.topAt(q) - 3, 5, 2.4, 0, 0, TAU); c.fill(); }
     c.translate(x, y); c.lineCap = 'round'; for (const [w, col] of [[8, '#5a3a22'], [4.6, '#d49a55']]) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); for (const s of [-1, 1]) { c.moveTo(s * 34, 0); c.lineTo(s * 34, -h - 12); } for (let k = 24; k < h; k += 30) { c.moveTo(-38, -k); c.lineTo(38, -k); } c.moveTo(-34, 0); c.lineTo(34, -Math.min(h, 54)); c.stroke(); }
     c.save(); c.beginPath(); c.rect(-75, -h, 150, h + 8); c.clip(); c.globalAlpha = 0.75; c.drawImage(Art.tower(R.design, R.color, 1, this.biome, this.res), -75, -172, 150, 190); c.restore(); c.restore();
